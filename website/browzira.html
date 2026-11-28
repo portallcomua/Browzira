@@ -64,16 +64,22 @@ main{width:min(900px,calc(100% - 32px));margin:auto;display:flex;flex-direction:
     if(saved) apply(JSON.parse(saved));
   }catch(e){}
 
-  fetch(endpoint,{method:'GET',cache:'no-cache',headers:{'Accept':'application/json'}})
-    .then(r=>{if(!r.ok) throw new Error('HTTP '+r.status);return r.json();})
-    .then(data=>{
-      apply(data);
-      try{localStorage.setItem(cacheKey,JSON.stringify(data));}catch(e){}
-      status.textContent='Browzira · Header/Footer оновлено';
-    })
-    .catch(()=>{
-      status.textContent='Browzira · використовується збережена версія';
-    });
+  function refreshRemoteBlocks(){
+    fetch(endpoint,{method:'GET',cache:'no-cache',headers:{'Accept':'application/json'}})
+      .then(r=>{if(!r.ok) throw new Error('HTTP '+r.status);return r.json();})
+      .then(data=>{
+        apply(data);
+        try{localStorage.setItem(cacheKey,JSON.stringify(data));}catch(e){}
+        status.textContent='Browzira · Header/Footer оновлено';
+      })
+      .catch(()=>{
+        status.textContent='Browzira · використовується збережена версія';
+      });
+  }
+  refreshRemoteBlocks();
+  // Re-check every five minutes; changes in the ad manager appear without restarting Browzira.
+  window.setInterval(refreshRemoteBlocks, 5 * 60 * 1000);
+  window.addEventListener('online', refreshRemoteBlocks);
 
   document.getElementById('search-form').addEventListener('submit',function(e){
     e.preventDefault();
