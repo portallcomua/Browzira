@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101827">
+<title>Browzira — швидкий пошук</title>
+<style>
+:root{color-scheme:dark;--bg:#101827;--panel:#182438;--text:#edf3fb;--muted:#9aabc2;--accent:#70d6c5}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;font-family:Segoe UI,Arial,sans-serif;background:radial-gradient(ellipse at 50% 20%,#203653 0,#101827 58%);color:var(--text)}
+body{min-height:100vh;display:flex;flex-direction:column}
+main{width:min(900px,calc(100% - 32px));margin:auto;display:flex;flex-direction:column;align-items:center;padding:28px 0 34px;flex:1}
+#browser-header,#browser-footer{width:100%;text-align:center}
+#browser-header:empty,#browser-footer:empty{display:none}
+.brand{font-size:clamp(42px,8vw,72px);font-weight:750;letter-spacing:-3px;margin:30px 0 8px}
+.brand span{color:var(--accent)}
+.tagline{color:var(--muted);margin:0 0 28px}
+.search{width:min(680px,100%);display:flex;gap:10px;background:#fff;border-radius:18px;padding:7px;box-shadow:0 14px 45px #0005}
+.search input{flex:1;min-width:0;border:0;outline:0;padding:13px 15px;font-size:17px;color:#182438;background:transparent}
+.search button{border:0;border-radius:13px;padding:0 22px;background:#167d79;color:white;font-size:15px;font-weight:650;cursor:pointer}
+.shortcuts{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin:28px 0}
+.shortcuts a{color:var(--text);text-decoration:none;background:#ffffff0b;border:1px solid #ffffff1c;padding:12px 18px;border-radius:14px}
+.shortcuts a:hover{border-color:var(--accent);background:#70d6c51a}
+#browser-footer{margin-top:28px;color:var(--muted);font-size:14px}
+.status{font-size:11px;color:#8193aa;margin-top:16px}
+@media(max-width:520px){.search{flex-direction:column;border-radius:16px}.search button{padding:13px}.brand{margin-top:24px}}
+</style>
+</head>
+<body>
+<main>
+  <section id="browser-header" aria-label="Рекламний блок Header"></section>
+  <div class="brand">Brow<span>zira</span></div>
+  <p class="tagline">Твій простір для швидкого пошуку</p>
+  <form class="search" id="search-form">
+    <input id="query" type="search" placeholder="Пошук Google або введіть адресу сайту" autocomplete="off" autofocus>
+    <button type="submit">Шукати</button>
+  </form>
+  <nav class="shortcuts" aria-label="Швидкий доступ">
+    <a href="https://www.youtube.com/">YouTube</a>
+    <a href="https://mail.google.com/">Gmail</a>
+    <a href="https://drive.google.com/">Google Drive</a>
+    <a href="https://www.google.com/">Google</a>
+  </nav>
+  <section id="browser-footer" aria-label="Рекламний блок Footer"></section>
+  <div class="status" id="content-status">Browzira · UA Tools</div>
+</main>
+<script>
+(function(){
+  'use strict';
+  const endpoint='https://uaserver.pp.ua/wp-json/uapm/v1/browzira-layout';
+  const cacheKey='browzira_remote_layout_v1';
+  const header=document.getElementById('browser-header');
+  const footer=document.getElementById('browser-footer');
+  const status=document.getElementById('content-status');
+
+  function apply(data){
+    if(!data || typeof data!=='object') return;
+    header.innerHTML=typeof data.header_html==='string'?data.header_html:'';
+    footer.innerHTML=typeof data.footer_html==='string'?data.footer_html:'';
+  }
+  try{
+    const saved=localStorage.getItem(cacheKey);
+    if(saved) apply(JSON.parse(saved));
+  }catch(e){}
+
+  fetch(endpoint,{method:'GET',cache:'no-cache',headers:{'Accept':'application/json'}})
+    .then(r=>{if(!r.ok) throw new Error('HTTP '+r.status);return r.json();})
+    .then(data=>{
+      apply(data);
+      try{localStorage.setItem(cacheKey,JSON.stringify(data));}catch(e){}
+      status.textContent='Browzira · Header/Footer оновлено';
+    })
+    .catch(()=>{
+      status.textContent='Browzira · використовується збережена версія';
+    });
+
+  document.getElementById('search-form').addEventListener('submit',function(e){
+    e.preventDefault();
+    const q=document.getElementById('query').value.trim();
+    if(!q) return;
+    const looksLikeUrl=/^(https?:\/\/)/i.test(q)||(/^([\w-]+\.)+[a-z]{2,}([/:?#].*)?$/i.test(q)&&!q.includes(' '));
+    const url=looksLikeUrl?( /^https?:\/\//i.test(q)?q:'https://'+q):'https://www.google.com/search?q='+encodeURIComponent(q);
+    window.location.href=url;
+  });
+})();
+</script>
+</body>
+</html>
