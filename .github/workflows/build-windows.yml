@@ -19,7 +19,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-2022
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -27,10 +27,17 @@ jobs:
       - name: Download official CEF 156 standard distribution
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $url = 'https://cef-builds.spotifycdn.com/cef_binary_156.0.14+g4fa4ab5+chromium-156.0.8078.48_windows64.tar.bz2'
-          curl.exe --fail --location --retry 4 --retry-delay 5 --output cef-windows64.tar.bz2 $url
-          if ($LASTEXITCODE -ne 0) { throw 'CEF download failed.' }
-          tar.exe -xjf cef-windows64.tar.bz2
+          $archive = Join-Path $PWD 'cef-windows64.tar.bz2'
+          Write-Host 'Downloading official CEF archive; resumable retries are enabled.'
+          curl.exe --fail --location --show-error --retry 8 --retry-all-errors --retry-delay 10 --connect-timeout 30 --max-time 6600 --continue-at - --output $archive $url
+          if ($LASTEXITCODE -ne 0) { throw "CEF download failed with curl exit code $LASTEXITCODE." }
+          if (!(Test-Path $archive) -or (Get-Item $archive).Length -lt 100000000) {
+            throw 'CEF archive is missing or unexpectedly small.'
+          }
+          Write-Host "Downloaded archive size: $((Get-Item $archive).Length) bytes"
+          tar.exe -xjf $archive
           if ($LASTEXITCODE -ne 0) { throw 'CEF archive extraction failed.' }
           $cef = Get-ChildItem -Directory -Filter 'cef_binary_*' | Select-Object -First 1
           if (!$cef) { throw 'CEF directory was not extracted.' }
@@ -73,6 +80,7 @@ jobs:
           -----------------
           Run Browzira.exe. Do not move or delete files from this folder while the browser is running.
           Browser profile, cookies, cache and settings are stored in the Profile folder beside Browzira.exe.
+          Header and Footer are reserved areas on the start page and load their managed content from UA Project Manager.
           The CEF/Chromium license is included as CEF-LICENSE.txt.
           '@ | Set-Content (Join-Path $output 'README.txt') -Encoding utf8
 
