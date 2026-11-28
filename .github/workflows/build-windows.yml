@@ -1,0 +1,85 @@
+name: Build Browzira for Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'website/**'
+      - '.github/workflows/build-windows.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download official CEF 156 standard distribution
+        shell: pwsh
+        run: |
+          $url = 'https://cef-builds.spotifycdn.com/cef_binary_156.0.14+g4fa4ab5+chromium-156.0.8078.48_windows64.tar.bz2'
+          curl.exe --fail --location --retry 4 --retry-delay 5 --output cef-windows64.tar.bz2 $url
+          if ($LASTEXITCODE -ne 0) { throw 'CEF download failed.' }
+          tar.exe -xjf cef-windows64.tar.bz2
+          if ($LASTEXITCODE -ne 0) { throw 'CEF archive extraction failed.' }
+          $cef = Get-ChildItem -Directory -Filter 'cef_binary_*' | Select-Object -First 1
+          if (!$cef) { throw 'CEF directory was not extracted.' }
+          "CEF_ROOT=$($cef.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Apply Browzira startup and portable-profile patches
+        shell: pwsh
+        run: ./app/patch-cef.ps1 -CefRoot "$env:CEF_ROOT"
+
+      - name: Configure CEF
+        shell: pwsh
+        run: |
+          cmake -S "$env:CEF_ROOT" -B "$env:CEF_ROOT/build" -G 'Visual Studio 17 2022' -A x64
+          if ($LASTEXITCODE -ne 0) { throw 'CMake configuration failed.' }
+
+      - name: Build Chromium browser executable
+        shell: pwsh
+        run: |
+          cmake --build "$env:CEF_ROOT/build" --config Release --target cefsimple --parallel 2
+          if ($LASTEXITCODE -ne 0) { throw 'Browzira CEF build failed.' }
+
+      - name: Package portable Browzira
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path "$env:CEF_ROOT/build" -Filter cefsimple.exe -Recurse |
+            Where-Object { $_.FullName -match '\\Release\\' } |
+            Select-Object -First 1
+          if (!$exe) { throw 'Built cefsimple.exe was not found.' }
+
+          $output = Join-Path $PWD 'dist/Browzira'
+          New-Item -ItemType Directory -Force -Path $output | Out-Null
+          Copy-Item -Path (Join-Path $exe.Directory.FullName '*') -Destination $output -Recurse -Force
+          Rename-Item -Path (Join-Path $output 'cefsimple.exe') -NewName 'Browzira.exe'
+
+          New-Item -ItemType Directory -Force -Path (Join-Path $output 'start') | Out-Null
+          Copy-Item 'website/browzira.html' (Join-Path $output 'start/index.html')
+          Copy-Item (Join-Path $env:CEF_ROOT 'LICENSE.txt') (Join-Path $output 'CEF-LICENSE.txt')
+          @'
+          Browzira Portable
+          -----------------
+          Run Browzira.exe. Do not move or delete files from this folder while the browser is running.
+          Browser profile, cookies, cache and settings are stored in the Profile folder beside Browzira.exe.
+          The CEF/Chromium license is included as CEF-LICENSE.txt.
+          '@ | Set-Content (Join-Path $output 'README.txt') -Encoding utf8
+
+          if (!(Test-Path (Join-Path $output 'libcef.dll'))) { throw 'libcef.dll is missing from package.' }
+          if (!(Test-Path (Join-Path $output 'Browzira.exe'))) { throw 'Browzira.exe is missing from package.' }
+          Compress-Archive -Path (Join-Path $output '*') -DestinationPath 'Browzira-Windows-x64-Portable.zip' -Force
+
+      - name: Upload portable browser
+        uses: actions/upload-artifact@v4
+        with:
+          name: Browzira-Windows-x64-Portable
+          path: Browzira-Windows-x64-Portable.zip
+          if-no-files-found: error
+          retention-days: 30
