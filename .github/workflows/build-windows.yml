@@ -19,7 +19,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-2022
-    timeout-minutes: 120
+    timeout-minutes: 360
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -37,9 +37,25 @@ jobs:
             throw 'CEF archive is missing or unexpectedly small.'
           }
           Write-Host "Downloaded archive size: $((Get-Item $archive).Length) bytes"
-          tar.exe -xjf $archive
-          if ($LASTEXITCODE -ne 0) { throw 'CEF archive extraction failed.' }
-          $cef = Get-ChildItem -Directory -Filter 'cef_binary_*' | Select-Object -First 1
+          # Prefer 7-Zip on the hosted runner; fall back to Windows tar.
+          $sevenZip = @(
+            "$env:ProgramFiles\7-Zip\7z.exe",
+            "${env:ProgramFiles(x86)}\7-Zip\7z.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if ($sevenZip) {
+            $extractDir = Join-Path $PWD 'cef-extract'
+            New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
+            & $sevenZip x -y $archive "-o$extractDir"
+            if ($LASTEXITCODE -ne 0) { throw 'CEF bzip2 extraction failed.' }
+            $tarFile = Get-ChildItem -Path $extractDir -Filter '*.tar' -Recurse | Select-Object -First 1
+            if (!$tarFile) { throw 'CEF tar payload was not created.' }
+            & $sevenZip x -y $tarFile.FullName "-o$extractDir"
+            if ($LASTEXITCODE -ne 0) { throw 'CEF tar extraction failed.' }
+          } else {
+            tar.exe -xjf $archive
+            if ($LASTEXITCODE -ne 0) { throw 'CEF archive extraction failed.' }
+          }
+          $cef = Get-ChildItem -Path $PWD -Directory -Filter 'cef_binary_*' -Recurse | Select-Object -First 1
           if (!$cef) { throw 'CEF directory was not extracted.' }
           "CEF_ROOT=$($cef.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
