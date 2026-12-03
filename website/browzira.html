@@ -54,7 +54,7 @@ async function searchWordPress(q,baseUrl){
  for(const file of wwwFiles){const rel=(file.webkitRelativePath||'').split('/').slice(1).join('/');const marker='wp-includes/version.php';if(rel===marker)roots.add('');else if(rel.endsWith('/'+marker))roots.add(rel.slice(0,-marker.length));}
  let total=0;
  for(const root of roots){try{
-  const prefix=baseUrl.replace(/\\/+$/,'')+'/'+root.split('/').filter(Boolean).map(encodeURIComponent).join('/')+(root?'/' :'');
+  const prefix=baseUrl.replace(/\/+$/,'')+'/'+root.split('/').filter(Boolean).map(encodeURIComponent).join('/')+(root?'/' :'');
   const url=prefix+'wp-json/wp/v2/search?search='+encodeURIComponent(q)+'&per_page=30';
   const response=await fetch(url,{headers:{Accept:'application/json'}});
   if(!response.ok)continue;const data=await response.json();if(!Array.isArray(data))continue;
