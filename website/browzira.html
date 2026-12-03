@@ -1,95 +1,68 @@
 <!doctype html>
 <html lang="uk">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#101827">
-<title>Browzira — швидкий пошук</title>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101827">
+<title>Browzira — пошук</title>
 <style>
 :root{color-scheme:dark;--bg:#101827;--panel:#182438;--text:#edf3fb;--muted:#9aabc2;--accent:#70d6c5}
-*{box-sizing:border-box}
-html,body{margin:0;min-height:100%;font-family:Segoe UI,Arial,sans-serif;background:radial-gradient(ellipse at 50% 20%,#203653 0,#101827 58%);color:var(--text)}
-body{min-height:100vh;display:flex;flex-direction:column}
-main{width:min(900px,calc(100% - 32px));margin:auto;display:flex;flex-direction:column;align-items:center;padding:28px 0 34px;flex:1}
-#browser-header,#browser-footer{width:100%;text-align:center}
-#browser-header:empty,#browser-footer:empty{display:none}
-.brand{font-size:clamp(42px,8vw,72px);font-weight:750;letter-spacing:-3px;margin:30px 0 8px}
-.brand span{color:var(--accent)}
-.tagline{color:var(--muted);margin:0 0 28px}
-.search{width:min(680px,100%);display:flex;gap:10px;background:#fff;border-radius:18px;padding:7px;box-shadow:0 14px 45px #0005}
-.search input{flex:1;min-width:0;border:0;outline:0;padding:13px 15px;font-size:17px;color:#182438;background:transparent}
-.search button{border:0;border-radius:13px;padding:0 22px;background:#167d79;color:white;font-size:15px;font-weight:650;cursor:pointer}
-.shortcuts{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin:28px 0}
-.shortcuts a{color:var(--text);text-decoration:none;background:#ffffff0b;border:1px solid #ffffff1c;padding:12px 18px;border-radius:14px}
-.shortcuts a:hover{border-color:var(--accent);background:#70d6c51a}
-#browser-footer{margin-top:28px;color:var(--muted);font-size:14px}
-.status{font-size:11px;color:#8193aa;margin-top:16px}
-@media(max-width:520px){.search{flex-direction:column;border-radius:16px}.search button{padding:13px}.brand{margin-top:24px}}
-</style>
-</head>
-<body>
-<main>
-  <section id="browser-header" aria-label="Рекламний блок Header"></section>
-  <div class="brand">Brow<span>zira</span></div>
-  <p class="tagline">Твій простір для швидкого пошуку</p>
-  <form class="search" id="search-form">
-    <input id="query" type="search" placeholder="Пошук Google або введіть адресу сайту" autocomplete="off" autofocus>
-    <button type="submit">Шукати</button>
-  </form>
-  <nav class="shortcuts" aria-label="Швидкий доступ">
-    <a href="https://www.youtube.com/">YouTube</a>
-    <a href="https://mail.google.com/">Gmail</a>
-    <a href="https://drive.google.com/">Google Drive</a>
-    <a href="https://www.google.com/">Google</a>
-  </nav>
-  <section id="browser-footer" aria-label="Рекламний блок Footer"></section>
-  <div class="status" id="content-status">Browzira · UA Tools</div>
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:Segoe UI,Arial,sans-serif;background:radial-gradient(ellipse at 50% 20%,#203653 0,#101827 58%);color:var(--text)}
+body{min-height:100vh;display:flex;flex-direction:column}main{width:min(900px,calc(100% - 32px));margin:auto;display:flex;flex-direction:column;align-items:center;padding:28px 0 34px;flex:1}
+#browser-header,#browser-footer{width:100%;text-align:center}#browser-header:empty,#browser-footer:empty{display:none}
+.brand{font-size:clamp(42px,8vw,72px);font-weight:750;letter-spacing:-3px;margin:30px 0 8px}.brand span{color:var(--accent)}.tagline{color:var(--muted);margin:0 0 24px}
+.modes{display:flex;gap:7px;flex-wrap:wrap;justify-content:center;margin:0 0 14px}.mode{border:1px solid #ffffff28;background:#ffffff0b;color:var(--text);padding:10px 16px;border-radius:12px;cursor:pointer}.mode[aria-pressed=true]{background:#70d6c526;border-color:var(--accent);color:#baf7eb}
+.search{width:min(680px,100%);display:flex;gap:10px;background:#fff;border-radius:18px;padding:7px;box-shadow:0 14px 45px #0005}.search input{flex:1;min-width:0;border:0;outline:0;padding:13px 15px;font-size:17px;color:#182438;background:transparent}.search button,.action{border:0;border-radius:13px;padding:0 22px;background:#167d79;color:white;font-size:15px;font-weight:650;cursor:pointer}
+.settings{width:min(680px,100%);margin:12px 0 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center}.settings input{min-width:180px;flex:1;background:#ffffff0c;border:1px solid #ffffff25;border-radius:10px;padding:10px;color:var(--text)}.action{padding:10px 14px}.hint,.status{font-size:12px;color:var(--muted);text-align:center;margin-top:10px}.results{width:min(680px,100%);margin-top:18px}.result{padding:12px 14px;margin:8px 0;border:1px solid #ffffff20;border-radius:12px;background:#ffffff08}.result a{color:#9be9dc;text-decoration:none;font-weight:600}.result p{margin:6px 0 0;color:#c4d0df;font-size:13px;overflow-wrap:anywhere}.shortcuts{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin:28px 0}.shortcuts a{color:var(--text);text-decoration:none;background:#ffffff0b;border:1px solid #ffffff1c;padding:12px 18px;border-radius:14px}.shortcuts a:hover{border-color:var(--accent);background:#70d6c51a}
+#browser-footer{margin-top:28px;color:var(--muted);font-size:14px}@media(max-width:520px){.search{flex-direction:column;border-radius:16px}.search button{padding:13px}.brand{margin-top:24px}.mode{padding:9px 11px}}
+</style></head>
+<body><main>
+<section id="browser-header" aria-label="Header"></section>
+<div class="brand">Brow<span>zira</span></div><p class="tagline">Твій простір для швидкого пошуку</p>
+<div class="modes" role="group" aria-label="Режим пошуку">
+<button class="mode" data-mode="web" aria-pressed="true">В інтернеті</button>
+<button class="mode" data-mode="server" aria-pressed="false">В локальному сервері</button>
+<button class="mode" data-mode="computer" aria-pressed="false">На комп’ютері</button>
+</div>
+<form class="search" id="search-form"><input id="query" type="search" placeholder="Пошук Google або введіть адресу сайту" autocomplete="off" autofocus><button type="submit">Шукати</button></form>
+<div class="settings" id="server-settings" hidden><input id="server-url" type="url" value="http://localhost/" aria-label="Адреса локального сервера"><button class="action" id="choose-www" type="button">Вибрати теку www</button></div>
+<div class="settings" id="computer-settings" hidden><button class="action" id="choose-computer" type="button">Вибрати теку на комп’ютері</button></div>
+<input id="folder-www" type="file" webkitdirectory directory multiple hidden><input id="folder-computer" type="file" webkitdirectory directory multiple hidden>
+<div class="hint" id="hint">Пошук Google. Введіть запит або адресу сайту.</div><div class="results" id="results" aria-live="polite"></div>
+<nav class="shortcuts" aria-label="Швидкий доступ"><a href="https://www.youtube.com/">YouTube</a><a href="https://mail.google.com/">Gmail</a><a href="https://drive.google.com/">Google</a><a href="https://www.google.com/">Google Search</a></nav>
+<section id="browser-footer" aria-label="Footer"></section><div class="status" id="content-status">Browzira · UA Tools</div>
 </main>
 <script>
 (function(){
-  'use strict';
-  const endpoint='https://uaserver.pp.ua/wp-json/uapm/v1/browzira-layout';
-  const cacheKey='browzira_remote_layout_v1';
-  const header=document.getElementById('browser-header');
-  const footer=document.getElementById('browser-footer');
-  const status=document.getElementById('content-status');
-
-  function apply(data){
-    if(!data || typeof data!=='object') return;
-    header.innerHTML=typeof data.header_html==='string'?data.header_html:'';
-    footer.innerHTML=typeof data.footer_html==='string'?data.footer_html:'';
-  }
-  try{
-    const saved=localStorage.getItem(cacheKey);
-    if(saved) apply(JSON.parse(saved));
-  }catch(e){}
-
-  function refreshRemoteBlocks(){
-    fetch(endpoint,{method:'GET',cache:'no-cache',headers:{'Accept':'application/json'}})
-      .then(r=>{if(!r.ok) throw new Error('HTTP '+r.status);return r.json();})
-      .then(data=>{
-        apply(data);
-        try{localStorage.setItem(cacheKey,JSON.stringify(data));}catch(e){}
-        status.textContent='Browzira · Header/Footer оновлено';
-      })
-      .catch(()=>{
-        status.textContent='Browzira · використовується збережена версія';
-      });
-  }
-  refreshRemoteBlocks();
-  // Re-check every five minutes; changes in the ad manager appear without restarting Browzira.
-  window.setInterval(refreshRemoteBlocks, 5 * 60 * 1000);
-  window.addEventListener('online', refreshRemoteBlocks);
-
-  document.getElementById('search-form').addEventListener('submit',function(e){
-    e.preventDefault();
-    const q=document.getElementById('query').value.trim();
-    if(!q) return;
-    const looksLikeUrl=/^(https?:\/\/)/i.test(q)||(/^([\w-]+\.)+[a-z]{2,}([/:?#].*)?$/i.test(q)&&!q.includes(' '));
-    const url=looksLikeUrl?( /^https?:\/\//i.test(q)?q:'https://'+q):'https://www.google.com/search?q='+encodeURIComponent(q);
-    window.location.href=url;
-  });
+'use strict';
+const $=id=>document.getElementById(id), endpoint='https://uaserver.pp.ua/wp-json/uapm/v1/browzira-layout', cacheKey='browzira_remote_layout_v1';
+let mode='web',wwwFiles=[],computerFiles=[],wwwRoot='',computerRoot='';
+const header=$('browser-header'),footer=$('browser-footer'),status=$('content-status'),hint=$('hint'),results=$('results');
+function apply(data){if(!data||typeof data!=='object')return;header.innerHTML=typeof data.header_html==='string'?data.header_html:'';footer.innerHTML=typeof data.footer_html==='string'?data.footer_html:''}
+try{const saved=localStorage.getItem(cacheKey);if(saved)apply(JSON.parse(saved))}catch(e){}
+function refreshRemoteBlocks(){fetch(endpoint,{cache:'no-cache',headers:{Accept:'application/json'}}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(data=>{apply(data);try{localStorage.setItem(cacheKey,JSON.stringify(data))}catch(e){}status.textContent='Browzira · Header/Footer оновлено'}).catch(()=>{status.textContent='Browzira · збережений Header/Footer'})}
+refreshRemoteBlocks();window.addEventListener('online',refreshRemoteBlocks);setInterval(refreshRemoteBlocks,300000);
+function setMode(next){mode=next;document.querySelectorAll('.mode').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));$('server-settings').hidden=mode!=='server';$('computer-settings').hidden=mode!=='computer';results.innerHTML='';if(mode==='web'){ $('query').placeholder='Пошук Google або введіть адресу сайту';hint.textContent='Пошук в інтернеті через Google.'}else if(mode==='server'){ $('query').placeholder='Пошук по сайтах у теці www';hint.textContent=wwwFiles.length?'Папку www підключено: '+wwwFiles.length+' файлів.':'Виберіть кореневу теку www локального сервера.'}else{$('query').placeholder='Пошук файлів на комп’ютері';hint.textContent=computerFiles.length?'Теку вибрано: '+computerFiles.length+' файлів.':'Виберіть теку, у якій потрібно шукати.'}}
+document.querySelectorAll('.mode').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.mode)));
+$('choose-www').addEventListener('click',()=>$('folder-www').click());$('choose-computer').addEventListener('click',()=>$('folder-computer').click());
+function accepted(f){return /\.(html?|php|txt|md|js|css|json|xml|svg|yml|yaml|ini|log)$/i.test(f.name)&&f.size<=1500000}
+function getRoot(files){const p=files[0]?.webkitRelativePath||'';return p.split('/')[0]||''}
+$('folder-www').addEventListener('change',e=>{wwwFiles=Array.from(e.target.files).filter(accepted);wwwRoot=getRoot(Array.from(e.target.files));hint.textContent='Теку www підключено: '+wwwFiles.length+' текстових файлів. Пошук працює по вмісту HTML/PHP та інших текстових файлів.'});
+$('folder-computer').addEventListener('change',e=>{computerFiles=Array.from(e.target.files).filter(accepted);computerRoot=getRoot(Array.from(e.target.files));hint.textContent='Теку вибрано: '+computerFiles.length+' текстових файлів для пошуку.'});
+function esc(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function terms(q){return q.toLocaleLowerCase().split(/\s+/).filter(Boolean)}
+async function searchFiles(files,q,baseUrl,rootName){results.innerHTML='';if(!files.length){hint.textContent='Спочатку виберіть теку для пошуку.';return}
+const words=terms(q);let found=[],scanned=0;
+hint.textContent='Індексую файли…';const cap=Math.min(files.length,12000);
+for(let i=0;i<cap;i++){const f=files[i];try{const content=(await f.text()).slice(0,1500000),lower=content.toLocaleLowerCase();if(words.every(w=>lower.includes(w))){const rel=f.webkitRelativePath.split('/').slice(1).join('/');const pos=Math.max(0,lower.indexOf(words[0]));const snippet=content.slice(Math.max(0,pos-90),Math.min(content.length,pos+230)).replace(/\s+/g,' ');found.push({name:f.name,rel,snippet,file:f});if(found.length>=80)break}}catch(e){}scanned++;if(i%60===0)await new Promise(r=>setTimeout(r,0))}
+if(!found.length){hint.textContent='Збігів не знайдено. Перевірте вибрану теку або запит.';return}
+hint.textContent='Знайдено: '+found.length+' · Перевірено файлів: '+scanned+(files.length>cap?' · Обмеження індексації 12 000 файлів':'');
+for(const item of found){const row=document.createElement('div');row.className='result';const link=document.createElement('a');link.textContent=item.rel||item.name;
+if(baseUrl){const clean=baseUrl.replace(/\/+$/,'')+'/';link.href=clean+item.rel.split('/').map(encodeURIComponent).join('/');link.target='_blank';link.rel='noopener'}else{link.href=URL.createObjectURL(item.file);link.target='_blank';link.rel='noopener'}
+const p=document.createElement('p');p.textContent=item.snippet.slice(0,260);row.append(link,p);results.append(row)}
+}
+$('search-form').addEventListener('submit',async e=>{e.preventDefault();const q=$('query').value.trim();if(!q)return;if(mode==='web'){const looks=/^(https?:\/\/)/i.test(q)||(/^([\w-]+\.)+[a-z]{2,}([/:?#].*)?$/i.test(q)&&!q.includes(' '));location.href=looks?( /^https?:\/\//i.test(q)?q:'https://'+q):'https://www.google.com/search?q='+encodeURIComponent(q);return}
+if(mode==='server'){if(!wwwFiles.length){hint.textContent='Спочатку натисніть «Вибрати теку www» і виберіть корінь локального сервера.';return}const base=$('server-url').value.trim()||'http://localhost/';try{await fetch(base,{mode:'no-cors'});await searchFiles(wwwFiles,q,base,wwwRoot)}catch(e){hint.textContent='Не вдалося звернутися до локального сервера. Перевірте, чи запущений UAServer і адресу '+base;}}
+else await searchFiles(computerFiles,q,null,computerRoot);
+});
+setMode('web');
 })();
-</script>
-</body>
-</html>
+</script></body></html>
