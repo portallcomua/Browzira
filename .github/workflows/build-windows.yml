@@ -8,7 +8,7 @@ on:
       - 'website/**'
       - '.github/workflows/build-windows.yml'
 concurrency:
-  group: browzira-windows-\${{ github.ref }}
+  group: browzira-windows-v2-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
