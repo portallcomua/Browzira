@@ -2,7 +2,6 @@
 #include <shlwapi.h>
 #include <string>
 #include <vector>
-#include <iterator>
 #pragma comment(lib, "Shlwapi.lib")
 static std::wstring Quote(const std::wstring& value) {
   std::wstring out = L"\"";
@@ -24,11 +23,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   if (GetFileAttributesW(page.c_str()) == INVALID_FILE_ATTRIBUTES) return 13;
   CreateDirectoryW(profile.c_str(), nullptr);
   wchar_t url[MAX_PATH * 4] = {};
-  DWORD url_size = static_cast<DWORD>(std::size(url));
+  DWORD url_size = static_cast<DWORD>(MAX_PATH * 4);
   if (UrlCreateFromPathW(page.c_str(), url, &url_size, 0) != S_OK) return 14;
   std::wstring command = Quote(browser) + L" --url=" + Quote(url) +
       L" --user-data-dir=" + Quote(profile) +
-      L" --persist-session-cookies --disable-gpu" +
+      L" --persist-session-cookies --disable-gpu --do-not-de-elevate --lang=uk --accept-lang=uk,en" +
       L" --log-file=" + Quote(dir + L"Browzira.log") + L" --log-severity=info";
   STARTUPINFOW si = {}; si.cb = sizeof(si);
   PROCESS_INFORMATION pi = {};
