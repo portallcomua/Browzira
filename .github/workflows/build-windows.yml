@@ -1,5 +1,4 @@
 name: Build Browzira for Windows
-
 on:
   workflow_dispatch:
   push:
@@ -8,153 +7,91 @@ on:
       - 'app/**'
       - 'website/**'
       - '.github/workflows/build-windows.yml'
-
 concurrency:
-  group: browzira-windows-${{ github.ref }}
+  group: browzira-windows-\${{ github.ref }}
   cancel-in-progress: true
-
 permissions:
   contents: read
-
 jobs:
   build:
     runs-on: windows-2022
-    timeout-minutes: 360
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Download official CEF 156 standard distribution
+      - name: Configure MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Download official CEF 158 browser runtime
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $url = 'https://cef-builds.spotifycdn.com/cef_binary_156.0.14+g4fa4ab5+chromium-156.0.8078.48_windows64.tar.bz2'
-          $archive = Join-Path $PWD 'cef-windows64.tar.bz2'
-          Write-Host 'Downloading official CEF archive; resumable retries are enabled.'
-          curl.exe --fail --location --show-error --retry 8 --retry-all-errors --retry-delay 10 --connect-timeout 30 --max-time 6600 --continue-at - --output $archive $url
-          if ($LASTEXITCODE -ne 0) { throw "CEF download failed with curl exit code $LASTEXITCODE." }
-          if (!(Test-Path $archive) -or (Get-Item $archive).Length -lt 100000000) {
-            throw 'CEF archive is missing or unexpectedly small.'
-          }
-          Write-Host "Downloaded archive size: $((Get-Item $archive).Length) bytes"
-          # Prefer 7-Zip on the hosted runner; fall back to Windows tar.
-          $sevenZip = @(
-            "$env:ProgramFiles\7-Zip\7z.exe",
-            "${env:ProgramFiles(x86)}\7-Zip\7z.exe"
-          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if ($sevenZip) {
-            $extractDir = Join-Path $PWD 'cef-extract'
-            New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
-            & $sevenZip x -y $archive "-o$extractDir"
-            if ($LASTEXITCODE -ne 0) { throw 'CEF bzip2 extraction failed.' }
-            $tarFile = Get-ChildItem -Path $extractDir -Filter '*.tar' -Recurse | Select-Object -First 1
-            if (!$tarFile) { throw 'CEF tar payload was not created.' }
-            & $sevenZip x -y $tarFile.FullName "-o$extractDir"
-            if ($LASTEXITCODE -ne 0) { throw 'CEF tar extraction failed.' }
-          } else {
-            tar.exe -xjf $archive
-            if ($LASTEXITCODE -ne 0) { throw 'CEF archive extraction failed.' }
-          }
-          $cef = Get-ChildItem -Path $PWD -Directory -Filter 'cef_binary_*' -Recurse | Select-Object -First 1
-          if (!$cef) { throw 'CEF directory was not extracted.' }
-          "CEF_ROOT=$($cef.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-
-      - name: Apply Browzira startup and portable-profile patches
-        shell: pwsh
-        run: ./app/patch-cef.ps1 -CefRoot "$env:CEF_ROOT"
-
-      - name: Configure CEF
+          $version = '158.0.6+g23f1736+chromium-158.0.8127.89'
+          $url = "https://cef-builds.spotifycdn.com/cef_binary_$($version)_windows64_client.tar.bz2"
+          $archive = Join-Path $PWD 'cef-client.tar.bz2'
+          curl.exe --fail --location --show-error --retry 8 --retry-all-errors --retry-delay 10 --connect-timeout 30 --max-time 6600 --output $archive $url
+          if ($LASTEXITCODE -ne 0) { throw "CEF download failed: $LASTEXITCODE" }
+          if (!(Test-Path $archive) -or (Get-Item $archive).Length -lt 50000000) { throw 'CEF client archive is missing or too small.' }
+          tar.exe -xjf $archive
+          if ($LASTEXITCODE -ne 0) { throw 'CEF client extraction failed.' }
+          $exe = Get-ChildItem -Path $PWD -Filter cefclient.exe -Recurse | Select-Object -First 1
+          if (!$exe) { throw 'Official CEF browser executable cefclient.exe was not found.' }
+          "CEF_CLIENT_DIR=$($exe.Directory.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Package Browzira and compile portable launcher
         shell: pwsh
         run: |
-          cmake -S "$env:CEF_ROOT" -B "$env:CEF_ROOT/build" -G 'Visual Studio 17 2022' -A x64
-          if ($LASTEXITCODE -ne 0) { throw 'CMake configuration failed.' }
-
-      - name: Build Chromium browser executable
-        shell: pwsh
-        run: |
-          cmake --build "$env:CEF_ROOT/build" --config Release --target cefsimple --parallel 2
-          if ($LASTEXITCODE -ne 0) { throw 'Browzira CEF build failed.' }
-
-      - name: Package portable Browzira
-        shell: pwsh
-        run: |
-          $exe = Get-ChildItem -Path "$env:CEF_ROOT/build" -Filter cefsimple.exe -Recurse |
-            Where-Object { $_.FullName -match '\\Release\\' } |
-            Select-Object -First 1
-          if (!$exe) { throw 'Built cefsimple.exe was not found.' }
-
+          $ErrorActionPreference = 'Stop'
           $output = Join-Path $PWD 'dist/Browzira'
           New-Item -ItemType Directory -Force -Path $output | Out-Null
-          Copy-Item -Path (Join-Path $exe.Directory.FullName '*') -Destination $output -Recurse -Force
-          Rename-Item -Path (Join-Path $output 'cefsimple.exe') -NewName 'Browzira.exe'
-
+          Copy-Item -Path (Join-Path $env:CEF_CLIENT_DIR '*') -Destination $output -Recurse -Force
+          Rename-Item -Path (Join-Path $output 'cefclient.exe') -NewName 'BrowziraCEF.exe'
           New-Item -ItemType Directory -Force -Path (Join-Path $output 'start') | Out-Null
           Copy-Item 'website/browzira.html' (Join-Path $output 'start/index.html')
-          Copy-Item (Join-Path $env:CEF_ROOT 'LICENSE.txt') (Join-Path $output 'CEF-LICENSE.txt')
+          Copy-Item 'app/launcher.cpp' (Join-Path $output 'launcher.cpp')
+          Push-Location $output
+          try {
+            cl.exe /nologo /O2 /EHsc /DUNICODE /D_UNICODE /DWIN32 /D_WINDOWS launcher.cpp /link /SUBSYSTEM:WINDOWS /OUT:Browzira.exe Shlwapi.lib
+            if ($LASTEXITCODE -ne 0) { throw "Browzira launcher compilation failed: $LASTEXITCODE" }
+          } finally { Pop-Location }
+          Remove-Item (Join-Path $output 'launcher.cpp') -Force
           @'
-          Browzira Portable
-          -----------------
-          Run Browzira.exe. Do not move or delete files from this folder while the browser is running.
-          Browser profile, cookies, cache and settings are stored in the Profile folder beside Browzira.exe.
-          Header and Footer are reserved areas on the start page and load their managed content from UA Project Manager.
-          The CEF/Chromium license is included as CEF-LICENSE.txt.
+          Browzira Portable Browser
+          =========================
+          Run Browzira.exe. It starts the official Chromium Embedded Framework browser runtime.
+          Browser profile and cookies are stored in Profile beside the executable.
+          The start page includes Internet, Local Server and Computer search modes.
+          For Local Server search, choose the UAServer www folder and keep the server running.
+          For Computer search, choose a folder to index its text-based files.
+          Header and Footer content is loaded from UA Project Manager and cached for offline use.
           '@ | Set-Content (Join-Path $output 'README.txt') -Encoding utf8
-
-          $requiredFiles = @(
-            'Browzira.exe',
-            'libcef.dll',
-            'chrome_elf.dll',
-            'resources.pak',
-            'chrome_100_percent.pak',
-            'chrome_200_percent.pak',
-            'icudtl.dat',
-            'locales'
-          )
-          foreach ($required in $requiredFiles) {
-            if (!(Test-Path (Join-Path $output $required))) {
-              throw "Required CEF runtime component is missing: $required"
-            }
-          }
-
           @'
           @echo off
           cd /d "%~dp0"
-          if not exist "Browzira.exe" (
-            echo Browzira.exe not found. Extract the complete ZIP first.
-            pause
-            exit /b 2
-          )
-          if not exist "libcef.dll" (
-            echo libcef.dll not found. Do not move files out of the Browzira folder.
-            pause
-            exit /b 3
-          )
-          start "" /wait "%~dp0Browzira.exe" --do-not-de-elevate --disable-gpu --enable-logging --v=1
+          if not exist "Browzira.exe" (echo Browzira.exe missing&pause&exit /b 2)
+          if not exist "BrowziraCEF.exe" (echo BrowziraCEF.exe missing&pause&exit /b 3)
+          start "" /wait "%~dp0Browzira.exe"
           set "BROWZIRA_EXIT=%ERRORLEVEL%"
-          if not "%BROWZIRA_EXIT%"=="0" (
-            echo Browzira stopped with exit code %BROWZIRA_EXIT%.
-            echo See Browzira.log in this folder.
-            pause
-          )
+          if not "%BROWZIRA_EXIT%"=="0" (echo Browzira stopped with code %BROWZIRA_EXIT%. See Browzira.log&pause)
           '@ | Set-Content (Join-Path $output 'Start-Browzira.bat') -Encoding ascii
-
-          # Launch the packaged browser on the Windows runner and verify it stays alive.
-          $browser = Start-Process -FilePath (Join-Path $output 'Browzira.exe') -ArgumentList @('--do-not-de-elevate', '--disable-gpu', '--enable-logging', '--v=1') -WorkingDirectory $output -PassThru
+          $required = @('Browzira.exe','BrowziraCEF.exe','libcef.dll','chrome_elf.dll','resources.pak','chrome_100_percent.pak','chrome_200_percent.pak','icudtl.dat','locales','start/index.html')
+          foreach ($item in $required) {
+            if (!(Test-Path (Join-Path $output $item))) { throw "Missing runtime file: $item" }
+          }
+          $browser = Start-Process -FilePath (Join-Path $output 'Browzira.exe') -WorkingDirectory $output -PassThru
           try {
-            Start-Sleep -Seconds 15
+            Start-Sleep -Seconds 20
             $browser.Refresh()
             if ($browser.HasExited) {
-              throw "Browzira exited during startup smoke test (code $($browser.ExitCode))."
+              $log = Join-Path $output 'Browzira.log'
+              if (Test-Path $log) { Get-Content $log -Tail 100 | Write-Host }
+              throw "Browzira exited during startup test (code $($browser.ExitCode))."
             }
-            Write-Host "Browzira startup smoke test passed; PID=$($browser.Id)"
+            Write-Host "Browzira startup test passed; PID=$($browser.Id)"
           } finally {
-            if (!$browser.HasExited) {
-              & taskkill.exe /PID $browser.Id /T /F | Out-Null
-            }
+            if (!$browser.HasExited) { taskkill.exe /PID $browser.Id /T /F | Out-Null }
           }
-
           Compress-Archive -Path (Join-Path $output '*') -DestinationPath 'Browzira-Windows-x64-Portable.zip' -Force
-
       - name: Upload portable browser
         uses: actions/upload-artifact@v4
         with:
