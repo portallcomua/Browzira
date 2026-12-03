@@ -48,7 +48,6 @@ if ($main -notmatch 'Browzira portable profile') {
   $needle = '  CefSettings settings;'
   $replacement = @'
   CefSettings settings;
-  settings.chrome_runtime = true;
 
   // Browzira portable profile: all browser data stays beside Browzira.exe.
   wchar_t executable[MAX_PATH + 1] = {};
