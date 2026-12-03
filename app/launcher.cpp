@@ -2,6 +2,7 @@
 #include <shlwapi.h>
 #include <string>
 #include <vector>
+#include <iterator>
 #pragma comment(lib, "Shlwapi.lib")
 static std::wstring Quote(const std::wstring& value) {
   std::wstring out = L"\"";
