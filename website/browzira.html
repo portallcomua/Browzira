@@ -49,6 +49,19 @@ $('folder-www').addEventListener('change',e=>{wwwFiles=Array.from(e.target.files
 $('folder-computer').addEventListener('change',e=>{computerFiles=Array.from(e.target.files).filter(accepted);computerRoot=getRoot(Array.from(e.target.files));hint.textContent='Теку вибрано: '+computerFiles.length+' текстових файлів для пошуку.'});
 function esc(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function terms(q){return q.toLocaleLowerCase().split(/\s+/).filter(Boolean)}
+async function searchWordPress(q,baseUrl){
+ const roots=new Set();
+ for(const file of wwwFiles){const rel=(file.webkitRelativePath||'').split('/').slice(1).join('/');const marker='wp-includes/version.php';if(rel===marker)roots.add('');else if(rel.endsWith('/'+marker))roots.add(rel.slice(0,-marker.length));}
+ let total=0;
+ for(const root of roots){try{
+  const prefix=baseUrl.replace(/\\/+$/,'')+'/'+root.split('/').filter(Boolean).map(encodeURIComponent).join('/')+(root?'/' :'');
+  const url=prefix+'wp-json/wp/v2/search?search='+encodeURIComponent(q)+'&per_page=30';
+  const response=await fetch(url,{headers:{Accept:'application/json'}});
+  if(!response.ok)continue;const data=await response.json();if(!Array.isArray(data))continue;
+  for(const item of data){if(!item.url||!item.title)continue;const row=document.createElement('div');row.className='result';const link=document.createElement('a');link.href=item.url;link.target='_blank';link.rel='noopener';link.textContent=(item.title.rendered||item.title||'Без назви').replace(/<[^>]*>/g,'');const p=document.createElement('p');p.textContent='WordPress · '+(item.subtype||item.type||'сторінка');row.append(link,p);results.append(row);total++}
+ }catch(e){}}
+ return total;
+}
 async function searchFiles(files,q,baseUrl,rootName){results.innerHTML='';if(!files.length){hint.textContent='Спочатку виберіть теку для пошуку.';return}
 const words=terms(q);let found=[],scanned=0;
 hint.textContent='Індексую файли…';const cap=Math.min(files.length,12000);
@@ -60,7 +73,7 @@ if(baseUrl){const clean=baseUrl.replace(/\/+$/,'')+'/';link.href=clean+item.rel.
 const p=document.createElement('p');p.textContent=item.snippet.slice(0,260);row.append(link,p);results.append(row)}
 }
 $('search-form').addEventListener('submit',async e=>{e.preventDefault();const q=$('query').value.trim();if(!q)return;if(mode==='web'){const looks=/^(https?:\/\/)/i.test(q)||(/^([\w-]+\.)+[a-z]{2,}([/:?#].*)?$/i.test(q)&&!q.includes(' '));location.href=looks?( /^https?:\/\//i.test(q)?q:'https://'+q):'https://www.google.com/search?q='+encodeURIComponent(q);return}
-if(mode==='server'){if(!wwwFiles.length){hint.textContent='Спочатку натисніть «Вибрати теку www» і виберіть корінь локального сервера.';return}const base=$('server-url').value.trim()||'http://localhost/';try{await fetch(base,{mode:'no-cors'});await searchFiles(wwwFiles,q,base,wwwRoot)}catch(e){hint.textContent='Не вдалося звернутися до локального сервера. Перевірте, чи запущений UAServer і адресу '+base;}}
+if(mode==='server'){if(!wwwFiles.length){hint.textContent='Спочатку натисніть «Вибрати теку www» і виберіть корінь локального сервера.';return}const base=$('server-url').value.trim()||'http://localhost/';try{await fetch(base,{mode:'no-cors'});results.innerHTML='';hint.textContent='Шукаю в WordPress-сайтах та файлах www…';const wpCount=await searchWordPress(q,base);if(wpCount){hint.textContent='Знайдено в WordPress: '+wpCount+' результатів.'}else{await searchFiles(wwwFiles,q,base,wwwRoot)}}catch(e){hint.textContent='Не вдалося звернутися до локального сервера. Перевірте, чи запущений UAServer і адресу '+base;}}
 else await searchFiles(computerFiles,q,null,computerRoot);
 });
 setMode('web');
