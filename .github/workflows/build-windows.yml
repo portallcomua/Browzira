@@ -100,8 +100,44 @@ jobs:
           The CEF/Chromium license is included as CEF-LICENSE.txt.
           '@ | Set-Content (Join-Path $output 'README.txt') -Encoding utf8
 
-          if (!(Test-Path (Join-Path $output 'libcef.dll'))) { throw 'libcef.dll is missing from package.' }
-          if (!(Test-Path (Join-Path $output 'Browzira.exe'))) { throw 'Browzira.exe is missing from package.' }
+          $requiredFiles = @(
+            'Browzira.exe',
+            'libcef.dll',
+            'chrome_elf.dll',
+            'resources.pak',
+            'chrome_100_percent.pak',
+            'chrome_200_percent.pak',
+            'icudtl.dat',
+            'locales'
+          )
+          foreach ($required in $requiredFiles) {
+            if (!(Test-Path (Join-Path $output $required))) {
+              throw "Required CEF runtime component is missing: $required"
+            }
+          }
+
+          @'
+          @echo off
+          cd /d "%~dp0"
+          if not exist "Browzira.exe" (
+            echo Browzira.exe not found. Extract the complete ZIP first.
+            pause
+            exit /b 2
+          )
+          if not exist "libcef.dll" (
+            echo libcef.dll not found. Do not move files out of the Browzira folder.
+            pause
+            exit /b 3
+          )
+          start "" /wait "%~dp0Browzira.exe" --disable-gpu --enable-logging --v=1
+          set "BROWZIRA_EXIT=%ERRORLEVEL%"
+          if not "%BROWZIRA_EXIT%"=="0" (
+            echo Browzira stopped with exit code %BROWZIRA_EXIT%.
+            echo See Browzira.log in this folder.
+            pause
+          )
+          '@ | Set-Content (Join-Path $output 'Start-Browzira.bat') -Encoding ascii
+
           Compress-Archive -Path (Join-Path $output '*') -DestinationPath 'Browzira-Windows-x64-Portable.zip' -Force
 
       - name: Upload portable browser
