@@ -138,6 +138,21 @@ jobs:
           )
           '@ | Set-Content (Join-Path $output 'Start-Browzira.bat') -Encoding ascii
 
+          # Launch the packaged browser on the Windows runner and verify it stays alive.
+          $browser = Start-Process -FilePath (Join-Path $output 'Browzira.exe') -ArgumentList @('--disable-gpu', '--enable-logging', '--v=1') -WorkingDirectory $output -PassThru
+          try {
+            Start-Sleep -Seconds 15
+            $browser.Refresh()
+            if ($browser.HasExited) {
+              throw "Browzira exited during startup smoke test (code $($browser.ExitCode))."
+            }
+            Write-Host "Browzira startup smoke test passed; PID=$($browser.Id)"
+          } finally {
+            if (!$browser.HasExited) {
+              & taskkill.exe /PID $browser.Id /T /F | Out-Null
+            }
+          }
+
           Compress-Archive -Path (Join-Path $output '*') -DestinationPath 'Browzira-Windows-x64-Portable.zip' -Force
 
       - name: Upload portable browser
