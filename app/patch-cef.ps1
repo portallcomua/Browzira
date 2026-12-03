@@ -48,6 +48,7 @@ if ($main -notmatch 'Browzira portable profile') {
   $needle = '  CefSettings settings;'
   $replacement = @'
   CefSettings settings;
+  settings.chrome_runtime = true;
 
   // Browzira portable profile: all browser data stays beside Browzira.exe.
   wchar_t executable[MAX_PATH + 1] = {};
@@ -68,7 +69,8 @@ if ($main -notmatch 'Browzira portable profile') {
   CefString(&settings.root_cache_path) = profile_directory;
   CefString(&settings.cache_path) = cache_directory;
   settings.persist_session_cookies = true;
-  settings.log_severity = LOGSEVERITY_DISABLE;
+  CefString(&settings.log_file) = app_directory + L"Browzira.log";
+  settings.log_severity = LOGSEVERITY_INFO;
 '@
   if (!$main.Contains($needle)) { throw 'Could not locate CefSettings initialization.' }
   $main = $main.Replace($needle, $replacement)
