@@ -28,9 +28,10 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $version = '158.0.6+g23f1736+chromium-158.0.8127.89'
-          $url = "https://cef-builds.spotifycdn.com/cef_binary_$($version)_windows64_client.tar.bz2"
+          $encodedVersion = $version.Replace('+', '%2B')
+          $url = "https://cef-builds.spotifycdn.com/cef_binary_$($encodedVersion)_windows64_client.tar.bz2"
           $archive = Join-Path $PWD 'cef-client.tar.bz2'
-          curl.exe --fail --location --show-error --retry 8 --retry-all-errors --retry-delay 10 --connect-timeout 30 --max-time 6600 --output $archive $url
+          curl.exe --fail --location --show-error --retry 5 --retry-all-errors --retry-delay 8 --connect-timeout 30 --max-time 1800 --speed-time 90 --speed-limit 2048 --progress-bar --output $archive $url
           if ($LASTEXITCODE -ne 0) { throw "CEF download failed: $LASTEXITCODE" }
           if (!(Test-Path $archive) -or (Get-Item $archive).Length -lt 50000000) { throw 'CEF client archive is missing or too small.' }
           tar.exe -xjf $archive
