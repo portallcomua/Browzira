@@ -129,7 +129,7 @@ jobs:
             pause
             exit /b 3
           )
-          start "" /wait "%~dp0Browzira.exe" --disable-gpu --enable-logging --v=1
+          start "" /wait "%~dp0Browzira.exe" --do-not-de-elevate --disable-gpu --enable-logging --v=1
           set "BROWZIRA_EXIT=%ERRORLEVEL%"
           if not "%BROWZIRA_EXIT%"=="0" (
             echo Browzira stopped with exit code %BROWZIRA_EXIT%.
@@ -139,7 +139,7 @@ jobs:
           '@ | Set-Content (Join-Path $output 'Start-Browzira.bat') -Encoding ascii
 
           # Launch the packaged browser on the Windows runner and verify it stays alive.
-          $browser = Start-Process -FilePath (Join-Path $output 'Browzira.exe') -ArgumentList @('--disable-gpu', '--enable-logging', '--v=1') -WorkingDirectory $output -PassThru
+          $browser = Start-Process -FilePath (Join-Path $output 'Browzira.exe') -ArgumentList @('--do-not-de-elevate', '--disable-gpu', '--enable-logging', '--v=1') -WorkingDirectory $output -PassThru
           try {
             Start-Sleep -Seconds 15
             $browser.Refresh()
