@@ -28,7 +28,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   if (UrlCreateFromPathW(page.c_str(), url, &url_size, 0) != S_OK) return 14;
   std::wstring command = Quote(browser) + L" --url=" + Quote(url) +
       L" --user-data-dir=" + Quote(profile) +
-      L" --persist-session-cookies --disable-gpu --no-sandbox" +
+      L" --persist-session-cookies --disable-gpu" +
       L" --log-file=" + Quote(dir + L"Browzira.log") + L" --log-severity=info";
   STARTUPINFOW si = {}; si.cb = sizeof(si);
   PROCESS_INFORMATION pi = {};
