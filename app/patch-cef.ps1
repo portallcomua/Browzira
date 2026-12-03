@@ -75,4 +75,25 @@ if ($main -notmatch 'Browzira portable profile') {
   Set-Content -LiteralPath $mainFile -Value $main -Encoding utf8
 }
 
+
+# Use the full Chrome runtime UI (tabs, omnibox, bookmarks and downloads).
+$simpleAppFile = Join-Path $CefRoot 'tests/cefsimple/simple_app.cc'
+$simpleApp = Get-Content -LiteralPath $simpleAppFile -Raw
+$defaultStyle = 'cef_runtime_style_t runtime_style = CEF_RUNTIME_STYLE_DEFAULT;'
+if ($simpleApp.Contains($defaultStyle)) {
+  $simpleApp = $simpleApp.Replace($defaultStyle, 'cef_runtime_style_t runtime_style = CEF_RUNTIME_STYLE_CHROME;')
+  Set-Content -LiteralPath $simpleAppFile -Value $simpleApp -Encoding utf8
+}
+if ($simpleApp -notmatch 'runtime_style = CEF_RUNTIME_STYLE_CHROME') {
+  throw 'Could not enable the full Chrome browser UI.'
+}
+
+# Prefer software rendering for compatibility with older graphics adapters.
+$main = Get-Content -LiteralPath $mainFile -Raw
+$commandLineInit = 'command_line->InitFromString(::GetCommandLineW());'
+if ($main.Contains($commandLineInit) -and $main -notmatch 'AppendSwitch\("disable-gpu"\)') {
+  $main = $main.Replace($commandLineInit, $commandLineInit + "`r`n  command_line->AppendSwitch(`"disable-gpu`");")
+  Set-Content -LiteralPath $mainFile -Value $main -Encoding utf8
+}
+
 Write-Host 'Browzira CEF source patches applied.'
