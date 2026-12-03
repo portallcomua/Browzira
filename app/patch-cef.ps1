@@ -65,10 +65,9 @@ if ($main -notmatch 'Browzira portable profile') {
   const std::wstring cache_directory = profile_directory + L"\\Default";
   CreateDirectoryW(profile_directory.c_str(), nullptr);
   CreateDirectoryW(cache_directory.c_str(), nullptr);
-  settings.root_cache_path = profile_directory;
-  settings.cache_path = cache_directory;
+  CefString(&settings.root_cache_path) = profile_directory;
+  CefString(&settings.cache_path) = cache_directory;
   settings.persist_session_cookies = true;
-  settings.persist_user_preferences = true;
   settings.log_severity = LOGSEVERITY_DISABLE;
 '@
   if (!$main.Contains($needle)) { throw 'Could not locate CefSettings initialization.' }
