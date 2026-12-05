@@ -1,81 +1,733 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="uk">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101827">
-<title>Browzira — пошук</title>
-<style>
-:root{color-scheme:dark;--bg:#101827;--panel:#182438;--text:#edf3fb;--muted:#9aabc2;--accent:#70d6c5}
-*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:Segoe UI,Arial,sans-serif;background:radial-gradient(ellipse at 50% 20%,#203653 0,#101827 58%);color:var(--text)}
-body{min-height:100vh;display:flex;flex-direction:column}main{width:min(900px,calc(100% - 32px));margin:auto;display:flex;flex-direction:column;align-items:center;padding:28px 0 34px;flex:1}
-#browser-header,#browser-footer{width:100%;text-align:center}#browser-header:empty,#browser-footer:empty{display:none}
-.brand{font-size:clamp(42px,8vw,72px);font-weight:750;letter-spacing:-3px;margin:30px 0 8px}.brand span{color:var(--accent)}.tagline{color:var(--muted);margin:0 0 24px}
-.modes{display:flex;gap:7px;flex-wrap:wrap;justify-content:center;margin:0 0 14px}.mode{border:1px solid #ffffff28;background:#ffffff0b;color:var(--text);padding:10px 16px;border-radius:12px;cursor:pointer}.mode[aria-pressed=true]{background:#70d6c526;border-color:var(--accent);color:#baf7eb}
-.search{width:min(680px,100%);display:flex;gap:10px;background:#fff;border-radius:18px;padding:7px;box-shadow:0 14px 45px #0005}.search input{flex:1;min-width:0;border:0;outline:0;padding:13px 15px;font-size:17px;color:#182438;background:transparent}.search button,.action{border:0;border-radius:13px;padding:0 22px;background:#167d79;color:white;font-size:15px;font-weight:650;cursor:pointer}
-.settings{width:min(680px,100%);margin:12px 0 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center}.settings input{min-width:180px;flex:1;background:#ffffff0c;border:1px solid #ffffff25;border-radius:10px;padding:10px;color:var(--text)}.action{padding:10px 14px}.hint,.status{font-size:12px;color:var(--muted);text-align:center;margin-top:10px}.results{width:min(680px,100%);margin-top:18px}.result{padding:12px 14px;margin:8px 0;border:1px solid #ffffff20;border-radius:12px;background:#ffffff08}.result a{color:#9be9dc;text-decoration:none;font-weight:600}.result p{margin:6px 0 0;color:#c4d0df;font-size:13px;overflow-wrap:anywhere}.shortcuts{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin:28px 0}.shortcuts a{color:var(--text);text-decoration:none;background:#ffffff0b;border:1px solid #ffffff1c;padding:12px 18px;border-radius:14px}.shortcuts a:hover{border-color:var(--accent);background:#70d6c51a}
-#browser-footer{margin-top:28px;color:var(--muted);font-size:14px}@media(max-width:520px){.search{flex-direction:column;border-radius:16px}.search button{padding:13px}.brand{margin-top:24px}.mode{padding:9px 11px}}
-</style></head>
-<body><main>
-<section id="browser-header" aria-label="Header"></section>
-<div class="brand">Brow<span>zira</span></div><p class="tagline">Твій простір для швидкого пошуку</p>
-<div class="modes" role="group" aria-label="Режим пошуку">
-<button class="mode" data-mode="web" aria-pressed="true">В інтернеті</button>
-<button class="mode" data-mode="server" aria-pressed="false">В локальному сервері</button>
-<button class="mode" data-mode="computer" aria-pressed="false">На комп’ютері</button>
-</div>
-<form class="search" id="search-form"><input id="query" type="search" placeholder="Пошук Google або введіть адресу сайту" autocomplete="off" autofocus><button type="submit">Шукати</button></form>
-<div class="settings" id="server-settings" hidden><input id="server-url" type="url" value="http://localhost/" aria-label="Адреса локального сервера"><button class="action" id="choose-www" type="button">Вибрати теку www</button></div>
-<div class="settings" id="computer-settings" hidden><button class="action" id="choose-computer" type="button">Вибрати теку на комп’ютері</button></div>
-<input id="folder-www" type="file" webkitdirectory directory multiple hidden><input id="folder-computer" type="file" webkitdirectory directory multiple hidden>
-<div class="hint" id="hint">Пошук Google. Введіть запит або адресу сайту.</div><div class="results" id="results" aria-live="polite"></div>
-<nav class="shortcuts" aria-label="Швидкий доступ"><a href="https://www.youtube.com/">YouTube</a><a href="https://mail.google.com/">Gmail</a><a href="https://drive.google.com/">Google</a><a href="https://www.google.com/">Google Search</a></nav>
-<section id="browser-footer" aria-label="Footer"></section><div class="status" id="content-status">Browzira · UA Tools</div>
-</main>
-<script>
-(function(){
-'use strict';
-const $=id=>document.getElementById(id), endpoint='https://uaserver.pp.ua/wp-json/uapm/v1/browzira-layout', cacheKey='browzira_remote_layout_v1';
-let mode='web',wwwFiles=[],computerFiles=[],wwwRoot='',computerRoot='';
-const header=$('browser-header'),footer=$('browser-footer'),status=$('content-status'),hint=$('hint'),results=$('results');
-function apply(data){if(!data||typeof data!=='object')return;header.innerHTML=typeof data.header_html==='string'?data.header_html:'';footer.innerHTML=typeof data.footer_html==='string'?data.footer_html:''}
-try{const saved=localStorage.getItem(cacheKey);if(saved)apply(JSON.parse(saved))}catch(e){}
-function refreshRemoteBlocks(){fetch(endpoint,{cache:'no-cache',headers:{Accept:'application/json'}}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(data=>{apply(data);try{localStorage.setItem(cacheKey,JSON.stringify(data))}catch(e){}status.textContent='Browzira · Header/Footer оновлено'}).catch(()=>{status.textContent='Browzira · збережений Header/Footer'})}
-refreshRemoteBlocks();window.addEventListener('online',refreshRemoteBlocks);setInterval(refreshRemoteBlocks,300000);
-function setMode(next){mode=next;document.querySelectorAll('.mode').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));$('server-settings').hidden=mode!=='server';$('computer-settings').hidden=mode!=='computer';results.innerHTML='';if(mode==='web'){ $('query').placeholder='Пошук Google або введіть адресу сайту';hint.textContent='Пошук в інтернеті через Google.'}else if(mode==='server'){ $('query').placeholder='Пошук по сайтах у теці www';hint.textContent=wwwFiles.length?'Папку www підключено: '+wwwFiles.length+' файлів.':'Виберіть кореневу теку www локального сервера.'}else{$('query').placeholder='Пошук файлів на комп’ютері';hint.textContent=computerFiles.length?'Теку вибрано: '+computerFiles.length+' файлів.':'Виберіть теку, у якій потрібно шукати.'}}
-document.querySelectorAll('.mode').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.mode)));
-$('choose-www').addEventListener('click',()=>$('folder-www').click());$('choose-computer').addEventListener('click',()=>$('folder-computer').click());
-function accepted(f){return /\.(html?|php|txt|md|js|css|json|xml|svg|yml|yaml|ini|log)$/i.test(f.name)&&f.size<=1500000}
-function getRoot(files){const p=files[0]?.webkitRelativePath||'';return p.split('/')[0]||''}
-$('folder-www').addEventListener('change',e=>{wwwFiles=Array.from(e.target.files).filter(accepted);wwwRoot=getRoot(Array.from(e.target.files));hint.textContent='Теку www підключено: '+wwwFiles.length+' текстових файлів. Пошук працює по вмісту HTML/PHP та інших текстових файлів.'});
-$('folder-computer').addEventListener('change',e=>{computerFiles=Array.from(e.target.files).filter(accepted);computerRoot=getRoot(Array.from(e.target.files));hint.textContent='Теку вибрано: '+computerFiles.length+' текстових файлів для пошуку.'});
-function esc(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function terms(q){return q.toLocaleLowerCase().split(/\s+/).filter(Boolean)}
-async function searchWordPress(q,baseUrl){
- const roots=new Set();
- for(const file of wwwFiles){const rel=(file.webkitRelativePath||'').split('/').slice(1).join('/');const marker='wp-includes/version.php';if(rel===marker)roots.add('');else if(rel.endsWith('/'+marker))roots.add(rel.slice(0,-marker.length));}
- let total=0;
- for(const root of roots){try{
-  const prefix=baseUrl.replace(/\/+$/,'')+'/'+root.split('/').filter(Boolean).map(encodeURIComponent).join('/')+(root?'/' :'');
-  const url=prefix+'wp-json/wp/v2/search?search='+encodeURIComponent(q)+'&per_page=30';
-  const response=await fetch(url,{headers:{Accept:'application/json'}});
-  if(!response.ok)continue;const data=await response.json();if(!Array.isArray(data))continue;
-  for(const item of data){if(!item.url||!item.title)continue;const row=document.createElement('div');row.className='result';const link=document.createElement('a');link.href=item.url;link.target='_blank';link.rel='noopener';link.textContent=(item.title.rendered||item.title||'Без назви').replace(/<[^>]*>/g,'');const p=document.createElement('p');p.textContent='WordPress · '+(item.subtype||item.type||'сторінка');row.append(link,p);results.append(row);total++}
- }catch(e){}}
- return total;
-}
-async function searchFiles(files,q,baseUrl,rootName){results.innerHTML='';if(!files.length){hint.textContent='Спочатку виберіть теку для пошуку.';return}
-const words=terms(q);let found=[],scanned=0;
-hint.textContent='Індексую файли…';const cap=Math.min(files.length,12000);
-for(let i=0;i<cap;i++){const f=files[i];try{const content=(await f.text()).slice(0,1500000),lower=content.toLocaleLowerCase();if(words.every(w=>lower.includes(w))){const rel=f.webkitRelativePath.split('/').slice(1).join('/');const pos=Math.max(0,lower.indexOf(words[0]));const snippet=content.slice(Math.max(0,pos-90),Math.min(content.length,pos+230)).replace(/\s+/g,' ');found.push({name:f.name,rel,snippet,file:f});if(found.length>=80)break}}catch(e){}scanned++;if(i%60===0)await new Promise(r=>setTimeout(r,0))}
-if(!found.length){hint.textContent='Збігів не знайдено. Перевірте вибрану теку або запит.';return}
-hint.textContent='Знайдено: '+found.length+' · Перевірено файлів: '+scanned+(files.length>cap?' · Обмеження індексації 12 000 файлів':'');
-for(const item of found){const row=document.createElement('div');row.className='result';const link=document.createElement('a');link.textContent=item.rel||item.name;
-if(baseUrl){const clean=baseUrl.replace(/\/+$/,'')+'/';link.href=clean+item.rel.split('/').map(encodeURIComponent).join('/');link.target='_blank';link.rel='noopener'}else{link.href=URL.createObjectURL(item.file);link.target='_blank';link.rel='noopener'}
-const p=document.createElement('p');p.textContent=item.snippet.slice(0,260);row.append(link,p);results.append(row)}
-}
-$('search-form').addEventListener('submit',async e=>{e.preventDefault();const q=$('query').value.trim();if(!q)return;if(mode==='web'){const looks=/^(https?:\/\/)/i.test(q)||(/^([\w-]+\.)+[a-z]{2,}([/:?#].*)?$/i.test(q)&&!q.includes(' '));location.href=looks?( /^https?:\/\//i.test(q)?q:'https://'+q):'https://www.google.com/search?q='+encodeURIComponent(q);return}
-if(mode==='server'){if(!wwwFiles.length){hint.textContent='Спочатку натисніть «Вибрати теку www» і виберіть корінь локального сервера.';return}const base=$('server-url').value.trim()||'http://localhost/';try{await fetch(base,{mode:'no-cors'});results.innerHTML='';hint.textContent='Шукаю в WordPress-сайтах та файлах www…';const wpCount=await searchWordPress(q,base);if(wpCount){hint.textContent='Знайдено в WordPress: '+wpCount+' результатів.'}else{await searchFiles(wwwFiles,q,base,wwwRoot)}}catch(e){hint.textContent='Не вдалося звернутися до локального сервера. Перевірте, чи запущений UAServer і адресу '+base;}}
-else await searchFiles(computerFiles,q,null,computerRoot);
-});
-setMode('web');
-})();
-</script></body></html>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Browzira — Стартова сторінка</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #162033;
+      --surface-alt: #1c2840;
+      --border: rgba(148, 163, 184, 0.22);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #14b8a6;
+      --accent-strong: #0d9488;
+      --warn-bg: rgba(217, 119, 6, 0.16);
+      --warn-border: rgba(245, 158, 11, 0.45);
+      --warn-text: #fde68a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top, #172540 0%, var(--bg) 62%);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .page {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 28px 20px 44px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .ru-banner {
+      display: none;
+      padding: 14px 18px;
+      border-radius: 12px;
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      color: var(--warn-text);
+      font-size: 14px;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .ru-banner.visible { display: flex; }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 13px;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 14px;
+    }
+    .brand-row {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+    .brand {
+      font-size: 30px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: var(--text);
+    }
+    .brand span { color: var(--accent); }
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn:hover { border-color: var(--accent); }
+    .btn-primary {
+      background: var(--accent-strong);
+      border-color: var(--accent-strong);
+      color: #fff;
+    }
+    .btn-primary:hover { background: var(--accent); }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+    }
+    #browser-header:empty, #browser-footer:empty, #uapm-ad-slot:empty { display: none; }
+    .modes {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .mode {
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--muted);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .mode[aria-pressed="true"] {
+      background: rgba(20, 184, 166, 0.16);
+      border-color: var(--accent);
+      color: #99f6e4;
+    }
+    .search-row {
+      display: flex;
+      gap: 10px;
+      background: #fff;
+      padding: 6px;
+      border-radius: 12px;
+    }
+    .search-row input {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      outline: 0;
+      padding: 10px 12px;
+      font-size: 16px;
+      color: #0f172a;
+      background: transparent;
+    }
+    .search-row button {
+      border: 0;
+      border-radius: 8px;
+      padding: 10px 20px;
+      background: var(--accent-strong);
+      color: #fff;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .sub-settings {
+      margin-top: 12px;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .sub-settings[hidden] { display: none; }
+    .sub-settings input {
+      flex: 1;
+      min-width: 220px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13px;
+    }
+    .hint {
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .results {
+      margin-top: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .result {
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+    }
+    .result a {
+      color: #5eead4;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .result p {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+      overflow-wrap: anywhere;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 16px;
+    }
+    .section-title {
+      margin: 0 0 10px;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .links-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .ad-shell {
+      border: 1px dashed var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      background: var(--surface-alt);
+    }
+    .ad-meta {
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .dev-panel[hidden] { display: none; }
+    .dev-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .dev-output {
+      margin-top: 12px;
+      background: #0b1120;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 12px;
+      color: #cbd5e1;
+      max-height: 220px;
+      overflow: auto;
+      white-space: pre-wrap;
+    }
+    .footer-meta {
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      border-top: 1px solid var(--border);
+      padding-top: 14px;
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <div id="ru-warning" class="ru-banner" role="alert">
+      <div>
+        <strong>Російська мова не підтримується в Browzira.</strong>
+        Мову системи виявлено як <span id="ru-detected-code">ru</span> — інтерфейс автоматично перемкнено на українську (uk).
+      </div>
+      <button type="button" class="btn" id="dismiss-ru">Зрозуміло</button>
+    </div>
+
+    <header class="topbar">
+      <div class="brand-row">
+        <div class="brand">Brow<span>zira</span></div>
+        <span id="os-lang-label">Windows · uk</span>
+        <span id="version-label">v1.2.0</span>
+      </div>
+      <div class="top-actions">
+        <button type="button" class="btn" id="lang-toggle">Мова: UK</button>
+        <button type="button" class="btn" id="dev-toggle" aria-expanded="false">Режим розробника · UAServer</button>
+        <a class="btn btn-primary" href="https://accounts.google.com/" id="google-signin-link">Увійти в Google</a>
+      </div>
+    </header>
+
+    <section id="browser-header" class="panel" aria-label="UA Project Manager Header"></section>
+
+    <section class="panel" aria-label="Пошук">
+      <div class="modes" role="group" aria-label="Режим пошуку">
+        <button type="button" class="mode" data-mode="web" aria-pressed="true">В інтернеті</button>
+        <button type="button" class="mode" data-mode="server" aria-pressed="false">Локальний сервер (UAServer)</button>
+        <button type="button" class="mode" data-mode="computer" aria-pressed="false">На комп’ютері</button>
+      </div>
+      <form class="search-row" id="search-form">
+        <input id="query" type="search" placeholder="Пошук Google або введіть URL сайту..." autocomplete="off" autofocus>
+        <button type="submit" id="search-btn">Шукати</button>
+      </form>
+      <div class="sub-settings" id="server-settings" hidden>
+        <input id="server-url" type="url" value="http://localhost/" aria-label="Адреса UAServer">
+        <button type="button" class="btn" id="choose-www">Вибрати теку www</button>
+      </div>
+      <div class="sub-settings" id="computer-settings" hidden>
+        <button type="button" class="btn" id="choose-computer">Вибрати теку на комп’ютері</button>
+      </div>
+      <input id="folder-www" type="file" webkitdirectory directory multiple hidden>
+      <input id="folder-computer" type="file" webkitdirectory directory multiple hidden>
+      <div class="hint" id="hint">Пошук через Google у повному Chrome Runtime з постійним профілем.</div>
+      <div class="results" id="results" aria-live="polite"></div>
+    </section>
+
+    <section class="grid-2">
+      <div class="panel">
+        <h2 class="section-title" id="google-title">Сервіси Google та швидкий доступ</h2>
+        <div class="links-grid">
+          <a class="btn" href="https://accounts.google.com/">Google Акаунт</a>
+          <a class="btn" href="https://mail.google.com/">Gmail</a>
+          <a class="btn" href="https://drive.google.com/">Google Drive</a>
+          <a class="btn" href="https://www.youtube.com/">YouTube</a>
+          <a class="btn" href="https://www.google.com/">Google Пошук</a>
+          <a class="btn" href="https://uaserver.pp.ua/">UAServer</a>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2 class="section-title" id="update-title">Оновлення Browzira</h2>
+        <div id="update-status" style="font-size:13px;color:var(--muted);margin-bottom:10px;">
+          Перевірка останнього релізу на GitHub...
+        </div>
+        <div class="links-grid">
+          <button type="button" class="btn" id="check-update-btn">Перевірити оновлення</button>
+          <a class="btn btn-primary" id="download-update-link" href="https://github.com/portallcomua/Browzira/releases/latest" target="_blank" rel="noopener">Релізи GitHub</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" aria-label="Рекламний блок UA Project Manager">
+      <h2 class="section-title">Партнерський блок UA Project Manager</h2>
+      <div class="ad-shell">
+        <div id="uapm-ad-slot"></div>
+        <div id="uapm-ad-fallback" style="font-size:13px;color:var(--muted);">
+          Завантаження рекламного оголошення з UA Project Manager...
+        </div>
+      </div>
+      <div class="ad-meta">
+        <span id="ad-impressions">Покази: 0</span>
+        <span aria-hidden="true">·</span>
+        <span id="ad-clicks">Кліки: 0</span>
+        <span aria-hidden="true">·</span>
+        <span id="ad-sync-status">UAPM API: підключення</span>
+      </div>
+    </section>
+
+    <section class="panel dev-panel" id="dev-panel" hidden aria-label="Режим розробника UAServer">
+      <h2 class="section-title">Режим розробника · Інтеграція з UAServer</h2>
+      <div class="sub-settings">
+        <input id="dev-base-url" type="url" value="http://localhost/" aria-label="Базовий URL UAServer">
+        <button type="button" class="btn btn-primary" id="dev-ping-btn">Перевірити UAServer</button>
+        <button type="button" class="btn" id="dev-wp-btn">Перевірити WP REST</button>
+        <button type="button" class="btn" id="dev-clear-cache">Очистити кеш сторінки</button>
+      </div>
+      <div class="dev-grid">
+        <a class="btn" id="dev-link-root" href="http://localhost/" target="_blank" rel="noopener">Відкрити localhost</a>
+        <a class="btn" id="dev-link-pma" href="http://localhost/phpmyadmin/" target="_blank" rel="noopener">phpMyAdmin</a>
+        <a class="btn" id="dev-link-wp" href="http://localhost/wp-admin/" target="_blank" rel="noopener">WordPress Admin</a>
+        <a class="btn" id="dev-link-api" href="http://localhost/wp-json/" target="_blank" rel="noopener">WP REST JSON</a>
+      </div>
+      <div class="hint">DevTools у Browzira: натисніть F12 або Ctrl+Shift+I у вікні браузера.</div>
+      <pre class="dev-output" id="dev-output">Готово до діагностики локального сервера UAServer.</pre>
+    </section>
+
+    <section id="browser-footer" class="panel" aria-label="UA Project Manager Footer"></section>
+
+    <footer class="footer-meta">
+      <span id="content-status">Browzira · UA Project Manager</span>
+      <span>Профіль і cookie зберігаються локально в Profile/</span>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+      const $ = (id) => document.getElementById(id);
+      const params = new URLSearchParams(location.search);
+      const UAPM_BASE = 'https://uaserver.pp.ua/wp-json/uapm/v1';
+      const REPO_RELEASE_API = 'https://api.github.com/repos/portallcomua/Browzira/releases/latest';
+      const CLIENT_ID_KEY = 'browzira_client_id_v1';
+      const AD_STATS_KEY = 'browzira_uapm_ad_stats_v1';
+      const LAYOUT_CACHE_KEY = 'browzira_remote_layout_v2';
+
+      let clientId = localStorage.getItem(CLIENT_ID_KEY);
+      if (!clientId) {
+        clientId = 'bz-' + Math.random().toString(36).slice(2) + '-' + Date.now().toString(36);
+        try { localStorage.setItem(CLIENT_ID_KEY, clientId); } catch (e) {}
+      }
+
+      const rawOsLang = params.get('oslang') || navigator.language || 'uk-UA';
+      const isRussian = params.get('unsupported_ru') === '1' || /^ru(-|$)/i.test(rawOsLang);
+      const localVersion = params.get('ver') || '1.2.0';
+      let uiLang = params.get('lang') || (isRussian ? 'uk' : (rawOsLang.toLowerCase().startsWith('en') ? 'en' : 'uk'));
+      if (uiLang.toLowerCase().startsWith('ru')) uiLang = 'uk';
+
+      $('os-lang-label').textContent = 'Windows: ' + rawOsLang + ' · UI: ' + uiLang;
+      $('version-label').textContent = 'v' + localVersion;
+
+      if (isRussian) {
+        $('ru-detected-code').textContent = rawOsLang;
+        $('ru-warning').classList.add('visible');
+      }
+      $('dismiss-ru').addEventListener('click', () => {
+        $('ru-warning').classList.remove('visible');
+      });
+
+      const i18n = {
+        uk: {
+          langBtn: 'Мова: UK',
+          searchPlaceholder: 'Пошук Google або введіть URL сайту...',
+          searchBtn: 'Шукати',
+          googleSignIn: 'Увійти в Google',
+          devBtn: 'Режим розробника · UAServer'
+        },
+        en: {
+          langBtn: 'Language: EN',
+          searchPlaceholder: 'Search Google or enter website URL...',
+          searchBtn: 'Search',
+          googleSignIn: 'Sign in with Google',
+          devBtn: 'Developer Mode · UAServer'
+        }
+      };
+
+      function applyLang() {
+        const t = i18n[uiLang] || i18n.uk;
+        $('lang-toggle').textContent = t.langBtn;
+        $('search-btn').textContent = t.searchBtn;
+        $('google-signin-link').textContent = t.googleSignIn;
+        $('dev-toggle').textContent = t.devBtn;
+        if (mode === 'web') $('query').placeholder = t.searchPlaceholder;
+      }
+
+      $('lang-toggle').addEventListener('click', () => {
+        uiLang = uiLang === 'uk' ? 'en' : 'uk';
+        $('os-lang-label').textContent = 'Windows: ' + rawOsLang + ' · UI: ' + uiLang;
+        applyLang();
+      });
+
+      // Search modes
+      let mode = 'web';
+      let wwwFiles = [];
+      let computerFiles = [];
+      const accepted = (f) => /\.(html?|php|txt|md|js|css|json|xml|svg|yml|yaml|ini|log)$/i.test(f.name) && f.size <= 1500000;
+
+      function setMode(next) {
+        mode = next;
+        document.querySelectorAll('.mode').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+        $('server-settings').hidden = mode !== 'server';
+        $('computer-settings').hidden = mode !== 'computer';
+        $('results').innerHTML = '';
+        if (mode === 'web') {
+          applyLang();
+          $('hint').textContent = 'Пошук через Google у повному Chrome Runtime з постійним профілем.';
+        } else if (mode === 'server') {
+          $('query').placeholder = 'Пошук по сайтах у теці www';
+          $('hint').textContent = wwwFiles.length ? 'Підключено файлів www: ' + wwwFiles.length : 'Виберіть теку www вашого UAServer.';
+        } else {
+          $('query').placeholder = 'Пошук текстових файлів на комп’ютері';
+          $('hint').textContent = computerFiles.length ? 'Вибрано файлів: ' + computerFiles.length : 'Виберіть теку для локального пошуку.';
+        }
+      }
+
+      document.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+      $('choose-www').addEventListener('click', () => $('folder-www').click());
+      $('choose-computer').addEventListener('click', () => $('folder-computer').click());
+      $('folder-www').addEventListener('change', (e) => {
+        wwwFiles = Array.from(e.target.files).filter(accepted);
+        $('hint').textContent = 'Теку www підключено: ' + wwwFiles.length + ' текстових файлів.';
+      });
+      $('folder-computer').addEventListener('change', (e) => {
+        computerFiles = Array.from(e.target.files).filter(accepted);
+        $('hint').textContent = 'Теку вибрано: ' + computerFiles.length + ' текстових файлів.';
+      });
+
+      async function searchFiles(files, q, baseUrl) {
+        const results = $('results');
+        results.innerHTML = '';
+        if (!files.length) {
+          $('hint').textContent = 'Спочатку виберіть теку для пошуку.';
+          return;
+        }
+        const words = q.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+        const found = [];
+        for (let i = 0; i < Math.min(files.length, 10000); i++) {
+          const f = files[i];
+          try {
+            const text = (await f.text()).slice(0, 1500000);
+            const lower = text.toLocaleLowerCase();
+            if (words.every((w) => lower.includes(w))) {
+              const rel = (f.webkitRelativePath || f.name).split('/').slice(1).join('/') || f.name;
+              const pos = Math.max(0, lower.indexOf(words[0]));
+              found.push({ rel, snippet: text.slice(Math.max(0, pos - 80), pos + 200).replace(/\s+/g, ' '), file: f });
+              if (found.length >= 60) break;
+            }
+          } catch (e) {}
+        }
+        $('hint').textContent = 'Знайдено збігів: ' + found.length;
+        for (const item of found) {
+          const row = document.createElement('div');
+          row.className = 'result';
+          const a = document.createElement('a');
+          a.textContent = item.rel;
+          a.href = baseUrl ? baseUrl.replace(/\/+$/, '') + '/' + item.rel.split('/').map(encodeURIComponent).join('/') : URL.createObjectURL(item.file);
+          a.target = '_blank';
+          a.rel = 'noopener';
+          const p = document.createElement('p');
+          p.textContent = item.snippet;
+          row.append(a, p);
+          results.append(row);
+        }
+      }
+
+      $('search-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const q = $('query').value.trim();
+        if (!q) return;
+        if (mode === 'web') {
+          const isUrl = /^(https?:\/\/)/i.test(q) || (/^([\w-]+\.)+[a-z]{2,}([/:?#].*)?$/i.test(q) && !q.includes(' '));
+          location.href = isUrl ? (/^https?:\/\//i.test(q) ? q : 'https://' + q) : 'https://www.google.com/search?q=' + encodeURIComponent(q);
+        } else if (mode === 'server') {
+          await searchFiles(wwwFiles, q, $('server-url').value.trim() || 'http://localhost/');
+        } else {
+          await searchFiles(computerFiles, q, null);
+        }
+      });
+
+      // UA Project Manager layout + ad tracking (impressions & clicks)
+      let adStats = { impressions: 0, clicks: 0 };
+      try {
+        const savedStats = JSON.parse(localStorage.getItem(AD_STATS_KEY) || 'null');
+        if (savedStats && typeof savedStats.impressions === 'number') adStats = savedStats;
+      } catch (e) {}
+
+      function renderAdCounters() {
+        $('ad-impressions').textContent = 'Покази: ' + adStats.impressions;
+        $('ad-clicks').textContent = 'Кліки: ' + adStats.clicks;
+      }
+      renderAdCounters();
+
+      function sendUapmEvent(eventType, meta) {
+        const payload = JSON.stringify({
+          project: 'browzira',
+          integration: 'browzira-browser',
+          event: eventType,
+          event_type: eventType,
+          client_id: clientId,
+          version: localVersion,
+          locale: rawOsLang,
+          meta: meta || {},
+          timestamp: new Date().toISOString()
+        });
+        [UAPM_BASE + '/event', UAPM_BASE + '/integrations/event'].forEach((endpoint) => {
+          try {
+            fetch(endpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: payload,
+              keepalive: true
+            }).catch(() => {});
+          } catch (e) {}
+        });
+      }
+
+      function trackImpression(slotName) {
+        adStats.impressions += 1;
+        try { localStorage.setItem(AD_STATS_KEY, JSON.stringify(adStats)); } catch (e) {}
+        renderAdCounters();
+        sendUapmEvent('ad_impression', { slot: slotName });
+      }
+
+      function trackClick(slotName, href) {
+        adStats.clicks += 1;
+        try { localStorage.setItem(AD_STATS_KEY, JSON.stringify(adStats)); } catch (e) {}
+        renderAdCounters();
+        sendUapmEvent('ad_click', { slot: slotName, target_url: href || '' });
+      }
+
+      function attachAdListeners(container, slotName) {
+        container.addEventListener('click', (e) => {
+          const anchor = e.target.closest('a, button');
+          if (anchor) {
+            trackClick(slotName, anchor.getAttribute('href') || anchor.textContent);
+          }
+        });
+      }
+      attachAdListeners($('uapm-ad-slot'), 'ad_browzira');
+      attachAdListeners($('browser-header'), 'header_layout');
+      attachAdListeners($('browser-footer'), 'footer_layout');
+
+      function applyLayout(data) {
+        if (!data || typeof data !== 'object') return;
+        $('browser-header').innerHTML = typeof data.header_html === 'string' ? data.header_html : '';
+        $('browser-footer').innerHTML = typeof data.footer_html === 'string' ? data.footer_html : '';
+      }
+
+      try {
+        const cached = localStorage.getItem(LAYOUT_CACHE_KEY);
+        if (cached) applyLayout(JSON.parse(cached));
+      } catch (e) {}
+
+      async function loadUapmContent() {
+        try {
+          const [layoutRes, adRes] = await Promise.all([
+            fetch(UAPM_BASE + '/browzira-layout', { cache: 'no-cache' }),
+            fetch(UAPM_BASE + '/ad/browzira', { cache: 'no-cache' })
+          ]);
+          if (layoutRes.ok) {
+            const layoutData = await layoutRes.json();
+            applyLayout(layoutData);
+            try { localStorage.setItem(LAYOUT_CACHE_KEY, JSON.stringify(layoutData)); } catch (e) {}
+            $('content-status').textContent = 'Browzira · UA Project Manager підключено';
+          }
+          if (adRes.ok) {
+            const adData = await adRes.json();
+            if (adData && typeof adData.html === 'string' && adData.html.trim()) {
+              $('uapm-ad-slot').innerHTML = adData.html;
+              $('uapm-ad-fallback').style.display = 'none';
+              trackImpression('uapm_ad_browzira');
+              $('ad-sync-status').textContent = 'UAPM API: активна кампанія';
+            } else {
+              $('uapm-ad-slot').innerHTML =
+                '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">' +
+                '<div><strong>UAServer — локальний вебсервер для Windows</strong><div style="font-size:13px;color:#94a3b8">Розробка WordPress, PHP, MySQL і тестування проєктів разом із Browzira</div></div>' +
+                '<a class="btn btn-primary" href="https://uaserver.pp.ua/" target="_blank" rel="noopener">Перейти на UAServer</a></div>';
+              $('uapm-ad-fallback').style.display = 'none';
+              trackImpression('uapm_default_promo');
+              $('ad-sync-status').textContent = 'UAPM API: активний промо-слот';
+            }
+          }
+        } catch (e) {
+          $('ad-sync-status').textContent = 'UAPM API: офлайн-кеш';
+        }
+      }
+      loadUapmContent();
+      setInterval(loadUapmContent, 300000);
+
+      // GitHub Releases Auto-Update Check
+      function compareVer(a, b) {
+        const pa = String(a).replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
+        const pb = String(b).replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
+        for (let i = 0; i < 3; i++) {
+          if ((pa[i] || 0) < (pb[i] || 0)) return -1;
+          if ((pa[i] || 0) > (pb[i] || 0)) return 1;
+        }
+        return 0;
+      }
+
+      async function checkUpdates() {
+        $('update-status').textContent = 'Перевіряю GitHub Releases...';
+        try {
+          const res = await fetch(REPO_RELEASE_API, { headers: { Accept: 'application/vnd.github+json' } });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const rel = await res.json();
+          const verMatch = (rel.tag_name + ' ' + rel.name).match(/(\d+\.\d+\.\d+)/);
+          const remoteVer = verMatch ? verMatch[1] : rel.tag_name;
+          const zipAsset = (rel.assets || []).find((a) => a.name.endsWith('.zip'));
+          if (zipAsset) $('download-update-link').href = zipAsset.browser_download_url;
+          if (verMatch && compareVer(localVersion, remoteVer) < 0) {
+            $('update-status').textContent = 'Доступне оновлення: v' + remoteVer + ' (встановлено v' + localVersion + '). Запустіть Start-Browzira.bat --update.';
+          } else {
+            $('update-status').textContent = 'Встановлено актуальну версію v' + localVersion + ' (останній реліз: ' + (remoteVer || rel.tag_name) + ').';
+          }
+        } catch (e) {
+          $('update-status').textContent = 'Поточна версія v' + localVersion + '. Реліз можна завантажити напряму з GitHub.';
+        }
+      }
+      $('check-update-btn').addEventListener('click', checkUpdates);
+      checkUpdates();
+
+      // Developer Mode (UAServer)
+      function syncDevLinks() {
+        const base = ($('dev-base-url').value.trim() || 'http://localhost/').replace(/\/+$/, '') + '/';
+        $('dev-link-root').href = base;
+        $('dev-link-pma').href = base + 'phpmyadmin/';
+        $('dev-link-wp').href = base + 'wp-admin/';
+        $('dev-link-api').href = base + 'wp-json/';
+      }
+
+      $('dev-toggle').addEventListener('click', () => {
+        const panel = $('dev-panel');
+        const nextHidden = !panel.hidden;
+        panel.hidden = nextHidden;
+        $('dev-toggle').setAttribute('aria-expanded', String(!nextHidden));
+        syncDevLinks();
+      });
+
+      $('dev-base-url').addEventListener('input', syncDevLinks);
+
+      $('dev-ping-btn').addEventListener('click', async () => {
+        const base = $('dev-base-url').value.trim() || 'http://localhost/';
+        $('dev-output').textContent = 'Перевіряю доступність ' + base + ' ...';
+        const started = performance.now();
+        try {
+          await fetch(base, { mode: 'no-cors', cache: 'no-cache' });
+          const ms = Math.round(performance.now() - started);
+          $('dev-output').textContent = 'UAServer доступний за адресою ' + base + ' (' + ms + ' мс).';
+        } catch (err) {
+          $('dev-output').textContent = 'Не вдалося підключитися до ' + base + '. Перевірте запуск UAServer.';
+        }
+      });
+
+      $('dev-wp-btn').addEventListener('click', async () => {
+        const base = ($('dev-base-url').value.trim() || 'http://localhost/').replace(/\/+$/, '') + '/wp-json/';
+        $('dev-output').textContent = 'Запит до ' + base + ' ...';
+        try {
+          const res = await fetch(base, { headers: { Accept: 'application/json' } });
+          const text = await res.text();
+          $('dev-output').textContent = 'HTTP ' + res.status + '\n' + text.slice(0, 1400);
+        } catch (err) {
+          $('dev-output').textContent = 'Помилка запиту до ' + base + ': ' + err.message;
+        }
+      });
+
+      $('dev-clear-cache').addEventListener('click', () => {
+        localStorage.removeItem(LAYOUT_CACHE_KEY);
+        $('dev-output').textContent = 'Кеш UA Project Manager очищено. Оновлюю блоки...';
+        loadUapmContent();
+      });
+
+      applyLang();
+      setMode('web');
+    })();
+  </script>
+</body>
+</html>
