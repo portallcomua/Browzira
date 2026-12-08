@@ -23,6 +23,23 @@ if ($cmake -notmatch 'set\(CEF_TARGET "BrowziraCEF"\)') {
   throw 'Could not rename CEF_TARGET to BrowziraCEF in tests/cefsimple/CMakeLists.txt.'
 }
 
+
+# 1a. CMake/MSBuild derives the manifest filename from CEF_TARGET.
+# Keep the upstream cefsimple manifest available under the renamed target.
+$manifestDir = Join-Path $CefRoot 'tests/cefsimple/win'
+$sourceManifest = Join-Path $manifestDir 'cefsimple.exe.manifest'
+$targetManifest = Join-Path $manifestDir 'BrowziraCEF.exe.manifest'
+if (!(Test-Path $sourceManifest)) {
+  $sourceManifest = Get-ChildItem -LiteralPath $manifestDir -Filter 'cefsimple*.manifest' -File |
+    Where-Object { $_.Name -ne 'compatibility.manifest' } |
+    Select-Object -First 1 -ExpandProperty FullName
+}
+if (!$sourceManifest -or !(Test-Path $sourceManifest)) {
+  throw "Original CEF application manifest was not found in $manifestDir."
+}
+Copy-Item -LiteralPath $sourceManifest -Destination $targetManifest -Force
+Write-Host "Copied CEF application manifest to $targetManifest."
+
 # 2. Patch simple_app.cc: Chrome runtime UI (full tabs, omnibox, Google Sign-In, DevTools) + start URL.
 $app = Get-Content -LiteralPath $appFile -Raw
 if ($app -notmatch 'GetBrowziraStartUrl') {
