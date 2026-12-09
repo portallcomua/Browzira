@@ -1,3 +1,0 @@
-#pragma once
-#define BROWZIRA_VERSION_STR "1.2.0"
-#define BROWZIRA_DEFAULT_VERSION L"1.2.0"
