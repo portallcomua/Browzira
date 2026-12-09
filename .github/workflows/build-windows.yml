@@ -24,7 +24,7 @@ jobs:
           node-version: 22
 
       - name: Install root dependencies
-        run: npm install
+        run: npm install --legacy-peer-deps
 
       - name: Build web frontend
         run: npm run build
@@ -37,12 +37,14 @@ jobs:
           Copy-Item -Recurse -Force dist desktop/dist
 
       - name: Install desktop Electron builder dependencies
-        run: npm install --prefix desktop
+        working-directory: desktop
+        run: npm install --legacy-peer-deps
 
       - name: Build Windows Portable & Setup EXE
+        working-directory: desktop
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npx --prefix desktop electron-builder --win portable nsis --publish never
+        run: npx electron-builder --win portable nsis --publish never
 
       - name: Upload EXE artifacts
         uses: actions/upload-artifact@v4
@@ -58,8 +60,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "v1.0.${{ github.run_number }}"
-          gh release create $tag `
-            "desktop/release/Browzira-Portable.exe" `
-            "desktop/release/Browzira-Setup.exe" `
-            --title "Browzira $tag" `
-            --notes "Автоматична збірка Browzira для Windows."
+          gh release create $tag "desktop/release/Browzira-Portable.exe" "desktop/release/Browzira-Setup.exe" --title "Browzira $tag" --notes "Автоматична збірка Browzira для Windows."
