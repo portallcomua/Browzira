@@ -53,11 +53,13 @@ jobs:
             desktop/release/Browzira-Setup.exe
 
       - name: Publish GitHub Release with EXE files
-        uses: softprops/action-gh-releases@v2
-        with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: Browzira v1.0.${{ github.run_number }}
-          generate_release_notes: true
-          files: |
-            desktop/release/Browzira-Portable.exe
-            desktop/release/Browzira-Setup.exe
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "v1.0.${{ github.run_number }}"
+          gh release create $tag `
+            "desktop/release/Browzira-Portable.exe" `
+            "desktop/release/Browzira-Setup.exe" `
+            --title "Browzira $tag" `
+            --notes "Автоматична збірка Browzira для Windows."
