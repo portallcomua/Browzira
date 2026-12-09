@@ -1,0 +1,50 @@
+{
+  "name": "browzira",
+  "version": "1.0.0",
+  "description": "Browzira — легкий швидкий браузер із пошуком в Інтернеті, OpenServer та документах ПК",
+  "main": "main.cjs",
+  "author": "portallcomua",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win portable nsis"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "ua.com.portall.browzira",
+    "productName": "Browzira",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "server.cjs",
+      "icon.png",
+      "dist/**/*"
+    ],
+    "win": {
+      "icon": "icon.png",
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        },
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "Browzira-Portable.exe"
+    },
+    "nsis": {
+      "artifactName": "Browzira-Setup.exe",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}
