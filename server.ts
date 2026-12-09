@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 import dotenv from 'dotenv';
 import express from 'express';
 
@@ -460,6 +461,113 @@ async function searchWikipediaAndWebApis(query: string): Promise<SearchResultIte
   }
 }
 
+function crc32Bytes(buf: Buffer): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i];
+    for (let k = 0; k < 8; k++) {
+      c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+    }
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function buildZipArchive(entries: Array<{ name: string; data: Buffer }>): Buffer {
+  const localParts: Buffer[] = [];
+  const centralParts: Buffer[] = [];
+  let offset = 0;
+  // Valid MS-DOS time/date (2026-12-09 12:00:00) so WinRAR and Windows Explorer accept headers
+  const dosTime = (12 << 11) | (0 << 5) | 0;
+  const dosDate = ((2026 - 1980) << 9) | (12 << 5) | 9;
+
+  for (const entry of entries) {
+    const nameBuf = Buffer.from(entry.name.replace(/\\/g, '/'), 'utf-8');
+    const crc = crc32Bytes(entry.data);
+    const compressed = zlib.deflateRawSync(entry.data);
+    const useDeflate = compressed.length < entry.data.length;
+    const payload = useDeflate ? compressed : entry.data;
+    const method = useDeflate ? 8 : 0;
+
+    const localHeader = Buffer.alloc(30);
+    localHeader.writeUInt32LE(0x04034b50, 0);
+    localHeader.writeUInt16LE(20, 4);
+    localHeader.writeUInt16LE(0x0800, 6); // UTF-8 filename flag
+    localHeader.writeUInt16LE(method, 8);
+    localHeader.writeUInt16LE(dosTime, 10);
+    localHeader.writeUInt16LE(dosDate, 12);
+    localHeader.writeUInt32LE(crc, 14);
+    localHeader.writeUInt32LE(payload.length, 18);
+    localHeader.writeUInt32LE(entry.data.length, 22);
+    localHeader.writeUInt16LE(nameBuf.length, 26);
+    localHeader.writeUInt16LE(0, 28);
+
+    localParts.push(localHeader, nameBuf, payload);
+
+    const centralHeader = Buffer.alloc(46);
+    centralHeader.writeUInt32LE(0x02014b50, 0);
+    centralHeader.writeUInt16LE(20, 4);
+    centralHeader.writeUInt16LE(20, 6);
+    centralHeader.writeUInt16LE(0x0800, 8);
+    centralHeader.writeUInt16LE(method, 10);
+    centralHeader.writeUInt16LE(dosTime, 12);
+    centralHeader.writeUInt16LE(dosDate, 14);
+    centralHeader.writeUInt32LE(crc, 16);
+    centralHeader.writeUInt32LE(payload.length, 20);
+    centralHeader.writeUInt32LE(entry.data.length, 24);
+    centralHeader.writeUInt16LE(nameBuf.length, 28);
+    centralHeader.writeUInt16LE(0, 30);
+    centralHeader.writeUInt16LE(0, 32);
+    centralHeader.writeUInt16LE(0, 34);
+    centralHeader.writeUInt16LE(0, 36);
+    centralHeader.writeUInt32LE(0x20, 38);
+    centralHeader.writeUInt32LE(offset, 42);
+
+    centralParts.push(centralHeader, nameBuf);
+    offset += localHeader.length + nameBuf.length + payload.length;
+  }
+
+  const centralDir = Buffer.concat(centralParts);
+  const endRecord = Buffer.alloc(22);
+  endRecord.writeUInt32LE(0x06054b50, 0);
+  endRecord.writeUInt16LE(0, 4);
+  endRecord.writeUInt16LE(0, 6);
+  endRecord.writeUInt16LE(entries.length, 8);
+  endRecord.writeUInt16LE(entries.length, 10);
+  endRecord.writeUInt32LE(centralDir.length, 12);
+  endRecord.writeUInt32LE(offset, 16);
+  endRecord.writeUInt16LE(0, 20);
+
+  return Buffer.concat([...localParts, centralDir, endRecord]);
+}
+
+function collectExportableFiles(rootDir: string): Array<{ name: string; data: Buffer }> {
+  const skipDirs = new Set(['node_modules', 'dist', '.git', 'release', 'build', 'coverage']);
+  const results: Array<{ name: string; data: Buffer }> = [];
+  const rootPrefix = rootDir.endsWith(path.sep) ? rootDir : `${rootDir}${path.sep}`;
+
+  function walk(dir: string) {
+    for (const dirent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.resolve(dir, dirent.name);
+      if (!fullPath.startsWith(rootPrefix)) continue;
+      const rel = path.relative(rootDir, fullPath).replace(/\\/g, '/');
+
+      if (dirent.isDirectory()) {
+        if (skipDirs.has(dirent.name) || rel === 'public/assets/aistudio' || rel === 'desktop/dist') {
+          continue;
+        }
+        walk(fullPath);
+      } else if (dirent.isFile()) {
+        if (dirent.name.startsWith('.env') && dirent.name !== '.env.example') continue;
+        if (rel === 'desktop/server.cjs' || dirent.name === 'bun.lock' || dirent.name.endsWith('.log')) continue;
+        results.push({ name: rel, data: fs.readFileSync(fullPath) });
+      }
+    }
+  }
+
+  walk(rootDir);
+  return results;
+}
+
 export async function startServer(
   port = DEFAULT_PORT,
   host = '0.0.0.0'
@@ -470,6 +578,19 @@ export async function startServer(
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, runtime: 'Browzira Engine' });
+  });
+
+  app.get('/api/export-project', (_req, res) => {
+    try {
+      const entries = collectExportableFiles(resolvedDir);
+      const zipBuffer = buildZipArchive(entries);
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', 'attachment; filename="Browzira-GitHub.zip"');
+      res.setHeader('Content-Length', String(zipBuffer.length));
+      res.send(zipBuffer);
+    } catch {
+      res.status(500).json({ error: 'Не вдалося сформувати архів проєкту' });
+    }
   });
 
   app.get('/api/suggest', async (req, res) => {

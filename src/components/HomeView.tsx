@@ -1,4 +1,4 @@
-import { ArrowRight, Bookmark, FileText, FolderOpen, Globe, Search, Server, Trash2, Zap } from 'lucide-react';
+import { ArrowRight, Bookmark, Download, FileText, FolderOpen, Globe, Search, Server, Trash2, Zap } from 'lucide-react';
 import React, { useState } from 'react';
 import type { BookmarkItem, OpenServerSite, SearchMode, SpeedMetricRecord } from '../types/browzira';
 import { ModeSwitcher } from './ModeSwitcher';
@@ -79,6 +79,38 @@ export function HomeView({
 }: HomeViewProps) {
   const [query, setQuery] = useState('');
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [downloadingZip, setDownloadingZip] = useState(false);
+  const [zipError, setZipError] = useState<string | null>(null);
+
+  const handleDownloadZip = async () => {
+    if (downloadingZip) return;
+    setDownloadingZip(true);
+    setZipError(null);
+    try {
+      const res = await fetch('/api/export-project');
+      if (!res.ok) {
+        throw new Error('Помилка сервера при формуванні архіву');
+      }
+      const buf = await res.arrayBuffer();
+      const head = new Uint8Array(buf.slice(0, 2));
+      if (head[0] !== 0x50 || head[1] !== 0x4b) {
+        throw new Error('Сервер повернув не ZIP-файл (спробуйте відкрити додаток у окремій вкладці через Share)');
+      }
+      const blob = new Blob([buf], { type: 'application/zip' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Browzira-GitHub.zip';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    } catch (err) {
+      setZipError(err instanceof Error ? err.message : 'Не вдалося завантажити архів');
+    } finally {
+      setDownloadingZip(false);
+    }
+  };
 
   const avgLoadMs =
     metrics.length > 0
@@ -429,6 +461,18 @@ export function HomeView({
               <span>
                 Показники Browzira вимірюються в реальному часі; значення для Chrome, Firefox та Opera наведені як орієнтовний базовий профіль для ПК зі слабкою відеокартою.
               </span>
+              <div className="flex items-center gap-3 shrink-0">
+                {zipError && <span className="text-red-600 dark:text-red-400">{zipError}</span>}
+                <button
+                  type="button"
+                  onClick={handleDownloadZip}
+                  disabled={downloadingZip}
+                  className="inline-flex items-center gap-1.5 text-blue-600 dark:text-blue-400 hover:underline font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{downloadingZip ? 'Формування...' : 'Завантажити архів для GitHub (.zip)'}</span>
+                </button>
+              </div>
             </div>
           </div>
         </section>
