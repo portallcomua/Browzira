@@ -1,0 +1,6 @@
+{
+  "name": "Browzira",
+  "description": "Надшвидкий легкий браузер із пошуком в Інтернеті (Google), локальних сайтах OpenServer та документах ПК без зайвого навантаження на систему.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
