@@ -44,7 +44,8 @@ jobs:
         working-directory: desktop
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npx electron-builder --win portable nsis --publish never
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder --win portable nsis --publish always
 
       - name: Upload EXE artifacts
         uses: actions/upload-artifact@v4
@@ -53,11 +54,3 @@ jobs:
           path: |
             desktop/release/Browzira-Portable.exe
             desktop/release/Browzira-Setup.exe
-
-      - name: Publish GitHub Release with EXE files
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          $tag = "v1.0.${{ github.run_number }}"
-          gh release create $tag "desktop/release/Browzira-Portable.exe" "desktop/release/Browzira-Setup.exe" --title "Browzira $tag" --notes "Автоматична збірка Browzira для Windows."
