@@ -57,8 +57,7 @@
         "repo": "Browzira",
         "releaseType": "release"
       }
-    ],
-    "publishAutoUpdate": true
+    ]
   },
   "dependencies": {
     "electron-updater": "^6.6.2"
