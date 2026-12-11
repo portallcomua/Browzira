@@ -26,10 +26,13 @@ jobs:
       - name: Install root dependencies
         run: npm install --legacy-peer-deps
 
-      - name: Build web frontend
-        run: npm run build
+      - name: Build web frontend (Browzira & Browzira Lite)
+        shell: pwsh
+        run: |
+          npm run build
+          npx vite build --base=./ --outDir desktop-lite/dist
 
-      - name: Bundle embedded server and assets for desktop
+      - name: Bundle embedded server and assets for Browzira
         shell: pwsh
         run: |
           npx esbuild server.ts --bundle --platform=node --format=cjs --outfile=desktop/server.cjs --external:vite
@@ -40,12 +43,21 @@ jobs:
         working-directory: desktop
         run: npm install --legacy-peer-deps
 
-      - name: Build Windows Portable & Setup EXE
+      - name: Build Browzira EXE
         working-directory: desktop
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --win portable nsis --publish always
+        run: npx electron-builder --win portable nsis --publish never
+
+      - name: Install desktop-lite Electron builder dependencies
+        working-directory: desktop-lite
+        run: npm install --legacy-peer-deps
+
+      - name: Build Browzira Lite EXE
+        working-directory: desktop-lite
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --win portable nsis --publish never
 
       - name: Upload EXE artifacts
         uses: actions/upload-artifact@v4
@@ -54,3 +66,13 @@ jobs:
           path: |
             desktop/release/Browzira-Portable.exe
             desktop/release/Browzira-Setup.exe
+            desktop-lite/release/Browzira-Lite-Portable.exe
+            desktop-lite/release/Browzira-Lite-Setup.exe
+
+      - name: Publish GitHub Release with EXE files
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "v1.0.${{ github.run_number }}"
+          gh release create $tag "desktop/release/Browzira-Portable.exe" "desktop/release/Browzira-Setup.exe" "desktop-lite/release/Browzira-Lite-Portable.exe" "desktop-lite/release/Browzira-Lite-Setup.exe" --title "Browzira $tag" --notes "Автоматична збірка Browzira та Browzira Lite для Windows."
