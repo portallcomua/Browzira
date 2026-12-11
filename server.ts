@@ -339,9 +339,9 @@ async function searchDuckDuckGoHtml(query: string): Promise<SearchResultItem[]> 
       },
       signal: controller.signal,
     });
-    if (!res.ok) return [];
+    if (res.status !== 200) return [];
     const html = await res.text();
-    if (!html || html.includes('anomaly-modal') || html.includes('bot')) {
+    if (!html || html.includes('anomaly-modal') || html.includes('g-recaptcha')) {
       return [];
     }
 
@@ -390,64 +390,73 @@ async function searchDuckDuckGoHtml(query: string): Promise<SearchResultItem[]> 
 
 async function searchWikipediaAndWebApis(query: string): Promise<SearchResultItem[]> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3800);
+  const timer = setTimeout(() => controller.abort(), 5500);
   try {
     const fetchWiki = async (lang: 'uk' | 'en') => {
-      const apiUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
-        query
-      )}&utf8=&format=json&srlimit=5`;
-      const res = await fetch(apiUrl, {
-        headers: { 'User-Agent': 'Browzira/1.0' },
-        signal: controller.signal,
-      });
-      if (!res.ok) return [] as SearchResultItem[];
-      const data = (await res.json()) as {
-        query?: { search?: Array<{ title: string; snippet: string }> };
-      };
-      return (data.query?.search || []).map((item) => {
-        const slug = encodeURIComponent(item.title.replace(/ /g, '_'));
-        return {
-          title: `${item.title} — Вікіпедія`,
-          url: `https://${lang}.wikipedia.org/wiki/${slug}`,
-          domain: `${lang}.wikipedia.org`,
-          snippet: stripTags(item.snippet),
-          source: 'Wikipedia',
+      try {
+        const apiUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+          query
+        )}&utf8=&format=json&srlimit=6`;
+        const res = await fetch(apiUrl, {
+          headers: { 'User-Agent': 'Browzira/1.0 (https://github.com/portallcomua/Browzira)' },
+          signal: controller.signal,
+        });
+        if (!res.ok) return [] as SearchResultItem[];
+        const data = (await res.json()) as {
+          query?: { search?: Array<{ title: string; snippet: string }> };
         };
-      });
+        return (data.query?.search || []).map((item) => {
+          const slug = encodeURIComponent(item.title.replace(/ /g, '_'));
+          return {
+            title: `${item.title} — Вікіпедія`,
+            url: `https://${lang}.wikipedia.org/wiki/${slug}`,
+            domain: `${lang}.wikipedia.org`,
+            snippet: stripTags(item.snippet),
+            source: 'Wikipedia',
+          };
+        });
+      } catch {
+        return [] as SearchResultItem[];
+      }
     };
 
     const fetchHackerNews = async () => {
-      const res = await fetch(
-        `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(query)}&hitsPerPage=4`,
-        { signal: controller.signal }
-      );
-      if (!res.ok) return [] as SearchResultItem[];
-      const data = (await res.json()) as {
-        hits?: Array<{ title?: string; url?: string; story_text?: string; objectID: string }>;
-      };
-      return (data.hits || [])
-        .filter((h) => h.title && h.url)
-        .map((h) => {
-          let domain = 'news.ycombinator.com';
-          try {
-            domain = new URL(h.url!).hostname.replace(/^www\./, '');
-          } catch {
-            // ignore
-          }
-          return {
-            title: h.title!,
-            url: h.url!,
-            domain,
-            snippet: stripTags(h.story_text || `${h.title} (${domain})`),
-            source: 'Tech Index',
-          };
-        });
+      try {
+        const res = await fetch(
+          `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(query)}&hitsPerPage=4`,
+          { signal: controller.signal }
+        );
+        if (!res.ok) return [] as SearchResultItem[];
+        const data = (await res.json()) as {
+          hits?: Array<{ title?: string; url?: string; story_text?: string; objectID: string }>;
+        };
+        return (data.hits || [])
+          .filter((h) => h.title && h.url)
+          .map((h) => {
+            let domain = 'news.ycombinator.com';
+            try {
+              domain = new URL(h.url!).hostname.replace(/^www\./, '');
+            } catch {
+              // ignore
+            }
+            return {
+              title: h.title!,
+              url: h.url!,
+              domain,
+              snippet: stripTags(h.story_text || `${h.title} (${domain})`),
+              source: 'Tech Index',
+            };
+          });
+      } catch {
+        return [] as SearchResultItem[];
+      }
     };
 
-    const [ukWiki, enWiki, hn] = await Promise.all([fetchWiki('uk'), fetchWiki('en'), fetchHackerNews()]);
+    const settled = await Promise.allSettled([fetchWiki('uk'), fetchWiki('en'), fetchHackerNews()]);
+    const allItems = settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
     const combined: SearchResultItem[] = [];
     const seen = new Set<string>();
-    for (const item of [...ukWiki, ...enWiki, ...hn]) {
+    for (const item of allItems) {
       if (!seen.has(item.url)) {
         seen.add(item.url);
         combined.push(item);
@@ -552,7 +561,12 @@ function collectExportableFiles(rootDir: string): Array<{ name: string; data: Bu
       const rel = path.relative(rootDir, fullPath).replace(/\\/g, '/');
 
       if (dirent.isDirectory()) {
-        if (skipDirs.has(dirent.name) || rel === 'public/assets/aistudio' || rel === 'desktop/dist') {
+        if (
+          skipDirs.has(dirent.name) ||
+          rel === 'public/assets/aistudio' ||
+          rel === 'desktop/dist' ||
+          rel === 'desktop-lite/dist'
+        ) {
           continue;
         }
         walk(fullPath);
@@ -740,7 +754,7 @@ export async function startServer(
     });
   }
 
-  return await new Promise((resolve) => {
+  return await new Promise((resolve, reject) => {
     const server = app.listen(port, host, () => {
       const addr = server.address();
       const boundPort = typeof addr === 'object' && addr ? addr.port : port;
@@ -753,6 +767,7 @@ export async function startServer(
           }),
       });
     });
+    server.once('error', (err) => reject(err));
   });
 }
 

@@ -2,28 +2,28 @@ import {
   ArrowLeft,
   ArrowRight,
   Bookmark,
-  FileText,
   Globe,
+  HardDrive,
   Home,
   Moon,
   Plus,
   RotateCw,
-  Server,
   Star,
   Sun,
   X,
-  Zap,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DocumentViewer } from './components/DocumentViewer';
+import { DesktopWebView, type ElectronWebviewElement } from './components/DesktopWebView';
+import { DocumentViewer, type ViewerDocumentData } from './components/DocumentViewer';
 import { HomeView } from './components/HomeView';
 import { ModeSwitcher } from './components/ModeSwitcher';
 import { SearchResultsView } from './components/SearchResultsView';
 import { WebPageView } from './components/WebPageView';
-import { SAMPLE_DOCUMENT_FILES, SAMPLE_OPENSERVER_FILES } from './data/sampleLocalWorkspace';
 import type {
   BookmarkItem,
   BrowserTab,
+  DiskDriveInfo,
+  DiskSearchHit,
   IndexedLocalFile,
   SearchMode,
   SpeedMetricRecord,
@@ -33,7 +33,6 @@ import type {
 } from './types/browzira';
 import {
   clearIndexedFilesForFolderType,
-  deriveOpenServerSites,
   type DirectoryHandleLike,
   ingestDirectoryHandle,
   ingestFileList,
@@ -43,47 +42,15 @@ import {
 } from './utils/localIndexDb';
 
 const APP_BOOT_START = performance.now();
-const BOOKMARKS_KEY = 'browzira_bookmarks_v1';
+const BOOKMARKS_KEY = 'browzira_bookmarks_v2';
 const THEME_KEY = 'browzira_theme_v1';
-const TURBO_KEY = 'browzira_turbo_v1';
 const NOMOTION_KEY = 'browzira_nomotion_v1';
-
-const DEFAULT_BOOKMARKS: BookmarkItem[] = [
-  {
-    id: 'bm-wiki-uk',
-    title: 'Вікіпедія',
-    url: 'https://uk.wikipedia.org',
-    mode: 'internet',
-    createdAt: 1,
-  },
-  {
-    id: 'bm-github',
-    title: 'GitHub Browzira',
-    url: 'https://github.com/portallcomua/Browzira',
-    mode: 'internet',
-    createdAt: 2,
-  },
-  {
-    id: 'bm-bbc-uk',
-    title: 'BBC News Україна',
-    url: 'https://www.bbc.com/ukrainian',
-    mode: 'internet',
-    createdAt: 3,
-  },
-  {
-    id: 'bm-mdn',
-    title: 'MDN Web Docs',
-    url: 'https://developer.mozilla.org',
-    mode: 'internet',
-    createdAt: 4,
-  },
-];
 
 function createHomeEntry(mode: SearchMode): TabHistoryEntry {
   return {
     kind: 'home',
     title: 'Нова вкладка',
-    address: 'browzira://home',
+    address: '',
     searchMode: mode,
   };
 }
@@ -102,18 +69,42 @@ function looksLikeWebUrl(input: string): string | null {
   const trimmed = input.trim();
   if (!trimmed || /\s/.test(trimmed)) return null;
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/.*)?$/i.test(trimmed)) {
+
+  // Local servers: localhost, localhost:port, 127.0.0.1, 192.168.x.x, *.loc, *.local, *.test
+  if (
+    /^localhost(:\d+)?(\/.*)?$/i.test(trimmed) ||
+    /^(127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?(\/.*)?$/i.test(trimmed) ||
+    /^[a-z0-9-]+\.(loc|local|test)(:\d+)?(\/.*)?$/i.test(trimmed)
+  ) {
+    return `http://${trimmed}`;
+  }
+
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?(\/.*)?$/i.test(trimmed)) {
     return `https://${trimmed}`;
   }
   return null;
 }
 
+function formatReadableAddress(addr: string): string {
+  if (!addr) return '';
+  try {
+    return decodeURI(addr);
+  } catch {
+    return addr;
+  }
+}
+
 export default function App() {
-  const [startupMs] = useState<number>(() => Math.max(4, Math.round(performance.now() - APP_BOOT_START + 12)));
+  const isDesktop =
+    typeof window !== 'undefined' && Boolean(window.browziraDesktop?.isDesktop);
+
+  const [startupMs] = useState<number>(() =>
+    Math.max(4, Math.round(performance.now() - APP_BOOT_START + 10))
+  );
   const [tabs, setTabs] = useState<BrowserTab[]>(() => [createTab('tab-1', 'internet')]);
   const [activeTabId, setActiveTabId] = useState<string>('tab-1');
   const [searchMode, setSearchMode] = useState<SearchMode>('internet');
-  const [addressInput, setAddressInput] = useState<string>('browzira://home');
+  const [addressInput, setAddressInput] = useState<string>('');
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [showAddressSuggestions, setShowAddressSuggestions] = useState(false);
 
@@ -124,22 +115,28 @@ export default function App() {
     } catch {
       // ignore
     }
-    return DEFAULT_BOOKMARKS;
+    return [];
   });
   const [showBookmarksBar, setShowBookmarksBar] = useState<boolean>(true);
   const [darkMode, setDarkMode] = useState<boolean>(() => localStorage.getItem(THEME_KEY) === 'dark');
-  const [turboMode, setTurboMode] = useState<boolean>(() => localStorage.getItem(TURBO_KEY) !== 'false');
   const [noMotion, setNoMotion] = useState<boolean>(() => localStorage.getItem(NOMOTION_KEY) === 'true');
 
+  // Desktop Windows drives & search state
+  const [drives, setDrives] = useState<DiskDriveInfo[]>([]);
+  const [selectedDrives, setSelectedDrives] = useState<Set<string>>(new Set());
+  const [diskSearchData, setDiskSearchData] = useState<
+    Record<string, { hits: DiskSearchHit[]; searchMs: number; scannedFiles: number }>
+  >({});
+  const [desktopDocs, setDesktopDocs] = useState<Record<string, ViewerDocumentData>>({});
+
+  // Web preview fallback local folder state
   const [indexedFiles, setIndexedFiles] = useState<IndexedLocalFile[]>([]);
-  const [enabledSites, setEnabledSites] = useState<Set<string>>(new Set());
   const [metrics, setMetrics] = useState<SpeedMetricRecord[]>([]);
-  const [indexingNotice, setIndexingNotice] = useState<string | null>(null);
 
   const addressInputRef = useRef<HTMLInputElement>(null);
-  const openServerInputRef = useRef<HTMLInputElement>(null);
   const docsInputRef = useRef<HTMLInputElement>(null);
   const suggestTimerRef = useRef<number | null>(null);
+  const webviewRefs = useRef<Record<string, ElectronWebviewElement | null>>({});
 
   const activeTab = useMemo(
     () => tabs.find((t) => t.id === activeTabId) || tabs[0],
@@ -147,17 +144,6 @@ export default function App() {
   );
   const currentEntry = activeTab.history[activeTab.historyIndex] || activeTab.history[0];
 
-  const openServerFiles = useMemo(
-    () => indexedFiles.filter((f) => f.folderType === 'openserver'),
-    [indexedFiles]
-  );
-  const documentFiles = useMemo(
-    () => indexedFiles.filter((f) => f.folderType === 'documents'),
-    [indexedFiles]
-  );
-  const openServerSites = useMemo(() => deriveOpenServerSites(openServerFiles), [openServerFiles]);
-
-  // Sync theme & no-motion classes on documentElement
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
     localStorage.setItem(THEME_KEY, darkMode ? 'dark' : 'light');
@@ -169,10 +155,6 @@ export default function App() {
   }, [noMotion]);
 
   useEffect(() => {
-    localStorage.setItem(TURBO_KEY, String(turboMode));
-  }, [turboMode]);
-
-  useEffect(() => {
     try {
       localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(bookmarks));
     } catch {
@@ -180,21 +162,36 @@ export default function App() {
     }
   }, [bookmarks]);
 
-  // Load persisted local index from IndexedDB on startup
-  useEffect(() => {
-    loadAllIndexedFiles().then((files) => {
-      if (files.length > 0) {
-        setIndexedFiles(files);
-        const sites = deriveOpenServerSites(files.filter((f) => f.folderType === 'openserver'));
-        setEnabledSites(new Set(sites.map((s) => s.domain)));
-      }
-    });
+  const refreshDesktopDrives = useCallback(async () => {
+    if (!window.browziraDesktop) return;
+    try {
+      const list = await window.browziraDesktop.listDrives();
+      setDrives(list);
+      setSelectedDrives((prev) => {
+        if (prev.size > 0) return prev;
+        const fixed = list.filter((d) => d.driveType !== 'CD-ROM').map((d) => d.path);
+        return new Set(fixed);
+      });
+    } catch {
+      // ignore
+    }
   }, []);
+
+  useEffect(() => {
+    if (isDesktop) {
+      refreshDesktopDrives();
+    } else {
+      loadAllIndexedFiles().then((files) => {
+        const docs = files.filter((f) => f.folderType === 'documents');
+        if (docs.length > 0) setIndexedFiles(docs);
+      });
+    }
+  }, [isDesktop, refreshDesktopDrives]);
 
   // Keep address bar & search mode synced with active tab
   useEffect(() => {
     if (currentEntry) {
-      setAddressInput(currentEntry.address);
+      setAddressInput(formatReadableAddress(currentEntry.address));
       setSearchMode(currentEntry.searchMode);
     }
   }, [activeTabId, currentEntry]);
@@ -230,13 +227,91 @@ export default function App() {
     setTabs((prev) => prev.map((t) => (t.id === tabId ? { ...t, ...patch } : t)));
   }, []);
 
+  const registerWebview = useCallback((tabId: string, el: ElectronWebviewElement | null) => {
+    webviewRefs.current[tabId] = el;
+  }, []);
+
+  const handleWebviewLoading = useCallback(
+    (tabId: string, loading: boolean, loadMs?: number) => {
+      updateTab(tabId, { loading });
+      if (!loading && typeof loadMs === 'number') {
+        recordMetric({
+          title: 'Веб-сторінка',
+          address: '',
+          kind: 'web',
+          loadMs,
+        });
+      }
+    },
+    [updateTab, recordMetric]
+  );
+
+  const handleWebviewNavigate = useCallback(
+    (tabId: string, url: string, title: string, canBack: boolean, canForward: boolean) => {
+      setTabs((prev) =>
+        prev.map((tab) => {
+          if (tab.id !== tabId) return tab;
+          const updatedHistory = tab.history.map((h, i) =>
+            i === tab.historyIndex && h.kind === 'web-page'
+              ? { ...h, targetUrl: url, address: url, title: title || h.title }
+              : h
+          );
+          return {
+            ...tab,
+            history: updatedHistory,
+            canGoBackDesktop: canBack,
+            canGoForwardDesktop: canForward,
+          };
+        })
+      );
+    },
+    []
+  );
+
+  const handleWebviewTitle = useCallback((tabId: string, title: string) => {
+    setTabs((prev) =>
+      prev.map((tab) => {
+        if (tab.id !== tabId) return tab;
+        const updatedHistory = tab.history.map((h, i) =>
+          i === tab.historyIndex && h.kind === 'web-page' ? { ...h, title } : h
+        );
+        return { ...tab, history: updatedHistory };
+      })
+    );
+  }, []);
+
+  // Listen for target="_blank" links from Electron webviews -> open inside new Browzira tab!
+  useEffect(() => {
+    if (!isDesktop || !window.browziraDesktop) return;
+    return window.browziraDesktop.onOpenTab((url) => {
+      const newId = `tab-${Date.now()}`;
+      const tab: BrowserTab = {
+        id: newId,
+        history: [
+          {
+            kind: 'web-page',
+            title: url.replace(/^https?:\/\//, '').split('/')[0],
+            address: url,
+            targetUrl: url,
+            searchMode: 'internet',
+          },
+        ],
+        historyIndex: 0,
+        loading: true,
+        error: null,
+      };
+      setTabs((prev) => [...prev, tab]);
+      setActiveTabId(newId);
+    });
+  }, [isDesktop]);
+
   const fetchSuggestions = useCallback(
     (text: string) => {
       if (suggestTimerRef.current) {
         window.clearTimeout(suggestTimerRef.current);
       }
       const trimmed = text.trim();
-      if (!trimmed || trimmed.startsWith('browzira://') || trimmed.startsWith('http')) {
+      if (!trimmed || trimmed.startsWith('http')) {
         setSuggestions([]);
         return;
       }
@@ -253,26 +328,44 @@ export default function App() {
           }
         }, 140);
       } else {
-        // Instant local matching suggestions from indexed filenames
-        const pool = searchMode === 'local-server' ? openServerFiles : documentFiles;
-        const lower = trimmed.toLowerCase();
-        const localHints = Array.from(
-          new Set(
-            pool
-              .filter((f) => f.name.toLowerCase().includes(lower) || f.content.toLowerCase().includes(lower))
-              .slice(0, 5)
-              .map((f) => f.name.replace(/\.[^.]+$/, ''))
-          )
-        );
-        setSuggestions(localHints);
+        setSuggestions([]);
       }
     },
-    [searchMode, openServerFiles, documentFiles]
+    [searchMode]
   );
 
   const openWebPageInTab = useCallback(
-    async (tabId: string, targetUrl: string, addHistory = true, customTurbo?: boolean) => {
-      const useTurbo = customTurbo ?? turboMode;
+    async (tabId: string, targetUrl: string, addHistory = true) => {
+      if (isDesktop) {
+        const wv = webviewRefs.current[tabId];
+        const existingTab = tabs.find((t) => t.id === tabId);
+        const existingEntry = existingTab?.history[existingTab.historyIndex];
+
+        if (wv && existingEntry?.kind === 'web-page') {
+          try {
+            await wv.loadURL(targetUrl);
+          } catch {
+            // webview handles navigation
+          }
+          return;
+        }
+
+        const entry: TabHistoryEntry = {
+          kind: 'web-page',
+          title: targetUrl.replace(/^https?:\/\//, '').split('/')[0],
+          address: targetUrl,
+          targetUrl,
+          searchMode: 'internet',
+        };
+        if (addHistory) {
+          pushTabEntry(tabId, entry, { loading: true, error: null });
+        } else {
+          updateTab(tabId, { loading: true, error: null });
+        }
+        return;
+      }
+
+      // Web Preview proxy mode
       const entry: TabHistoryEntry = {
         kind: 'web-page',
         title: targetUrl.replace(/^https?:\/\//, '').split('/')[0],
@@ -289,9 +382,7 @@ export default function App() {
 
       const started = performance.now();
       try {
-        const res = await fetch(
-          `/api/browse?url=${encodeURIComponent(targetUrl)}&mode=${useTurbo ? 'turbo' : 'standard'}`
-        );
+        const res = await fetch(`/api/browse?url=${encodeURIComponent(targetUrl)}`);
         const data = (await res.json()) as WebPagePayload & { error?: string };
         if (!res.ok || data.error) {
           throw new Error(data.error || 'Не вдалося завантажити сторінку');
@@ -321,16 +412,13 @@ export default function App() {
           address: data.finalUrl,
           kind: 'web',
           loadMs: totalMs,
-          rawBytes: data.rawBytes,
-          cleanBytes: data.cleanBytes,
-          blockedScripts: data.blockedScriptsCount,
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Помилка завантаження сторінки';
         updateTab(tabId, { loading: false, error: message });
       }
     },
-    [turboMode, pushTabEntry, updateTab, recordMetric]
+    [isDesktop, tabs, pushTabEntry, updateTab, recordMetric]
   );
 
   const runSearchInTab = useCallback(
@@ -339,10 +427,19 @@ export default function App() {
       if (!clean) return;
 
       if (mode === 'internet') {
+        const googleUrl = `https://www.google.com/search?q=${encodeURIComponent(clean)}`;
+
+        // On Desktop Browzira.exe -> open REAL Google inside native Chromium webview!
+        if (isDesktop) {
+          await openWebPageInTab(tabId, googleUrl, addHistory);
+          return;
+        }
+
+        // In AI Studio Web Preview -> show clean search results inside Browzira
         const entry: TabHistoryEntry = {
           kind: 'web-search',
           title: `${clean} — Пошук Google`,
-          address: `browzira://search?q=${encodeURIComponent(clean)}`,
+          address: googleUrl,
           query: clean,
           searchMode: 'internet',
         };
@@ -378,12 +475,9 @@ export default function App() {
           });
           recordMetric({
             title: `Пошук: ${clean}`,
-            address: entry.address,
+            address: googleUrl,
             kind: 'search',
             loadMs: totalMs,
-            rawBytes: 18000,
-            cleanBytes: 6000,
-            blockedScripts: 0,
           });
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'Не вдалося виконати пошук';
@@ -392,32 +486,50 @@ export default function App() {
         return;
       }
 
-      if (mode === 'local-server') {
-        const entry: TabHistoryEntry = {
-          kind: 'local-search',
-          title: `${clean} — OpenServer`,
-          address: `browzira://local?q=${encodeURIComponent(clean)}`,
-          query: clean,
-          searchMode: 'local-server',
-        };
+      // PC Documents Search Mode
+      const entry: TabHistoryEntry = {
+        kind: 'doc-search',
+        title: `${clean} — Пошук по ПК`,
+        address: clean,
+        query: clean,
+        searchMode: 'documents',
+      };
+
+      if (isDesktop && window.browziraDesktop) {
         if (addHistory) {
-          pushTabEntry(tabId, entry, { loading: false, error: null });
+          pushTabEntry(tabId, entry, { loading: true, error: null });
+        } else {
+          updateTab(tabId, { loading: true, error: null });
+        }
+        try {
+          const drivesToSearch = Array.from(selectedDrives);
+          if (drivesToSearch.length === 0) {
+            throw new Error('Оберіть хоча б один диск для пошуку (C:, D:, E: тощо).');
+          }
+          const res = await window.browziraDesktop.searchDisk({
+            drives: drivesToSearch,
+            query: clean,
+          });
+          setDiskSearchData((prev) => ({ ...prev, [tabId]: res }));
+          updateTab(tabId, { loading: false, error: null });
+          recordMetric({
+            title: `Пошук по ПК: ${clean}`,
+            address: clean,
+            kind: 'doc',
+            loadMs: res.searchMs,
+          });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Помилка пошуку по дисках';
+          updateTab(tabId, { loading: false, error: msg });
         }
         return;
       }
 
-      const entry: TabHistoryEntry = {
-        kind: 'doc-search',
-        title: `${clean} — Документи ПК`,
-        address: `browzira://docs?q=${encodeURIComponent(clean)}`,
-        query: clean,
-        searchMode: 'documents',
-      };
       if (addHistory) {
         pushTabEntry(tabId, entry, { loading: false, error: null });
       }
     },
-    [pushTabEntry, updateTab, recordMetric]
+    [isDesktop, selectedDrives, openWebPageInTab, pushTabEntry, updateTab, recordMetric]
   );
 
   const navigateFromOmnibox = useCallback(
@@ -426,32 +538,8 @@ export default function App() {
       const targetMode = modeOverride || searchMode;
       setShowAddressSuggestions(false);
 
-      if (!trimmed || trimmed === 'browzira://home') {
+      if (!trimmed) {
         pushTabEntry(activeTab.id, createHomeEntry(targetMode), { loading: false });
-        return;
-      }
-
-      if (trimmed.startsWith('browzira://local')) {
-        const q = new URLSearchParams(trimmed.split('?')[1] || '').get('q') || '';
-        pushTabEntry(activeTab.id, {
-          kind: 'local-search',
-          title: q ? `${q} — OpenServer` : 'Локальний сервер OpenServer',
-          address: trimmed,
-          query: q,
-          searchMode: 'local-server',
-        });
-        return;
-      }
-
-      if (trimmed.startsWith('browzira://docs')) {
-        const q = new URLSearchParams(trimmed.split('?')[1] || '').get('q') || '';
-        pushTabEntry(activeTab.id, {
-          kind: 'doc-search',
-          title: q ? `${q} — Документи ПК` : 'Пошук по документах ПК',
-          address: trimmed,
-          query: q,
-          searchMode: 'documents',
-        });
         return;
       }
 
@@ -468,8 +556,9 @@ export default function App() {
     [activeTab.id, searchMode, pushTabEntry, openWebPageInTab, runSearchInTab]
   );
 
-  // Listen for link clicks inside sandboxed web page iframe -> stay inside Browzira!
+  // Web Preview iframe postMessage navigation
   useEffect(() => {
+    if (isDesktop) return;
     const onMessage = (event: MessageEvent) => {
       const data = event.data as { type?: string; url?: string } | null;
       if (!data || data.type !== 'browzira:navigate' || typeof data.url !== 'string') return;
@@ -479,9 +568,9 @@ export default function App() {
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [activeTab.id, openWebPageInTab]);
+  }, [isDesktop, activeTab.id, openWebPageInTab]);
 
-  // Keyboard shortcuts (Ctrl+L, Ctrl+T, Ctrl+W)
+  // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') {
@@ -507,52 +596,84 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [tabs, activeTabId, searchMode]);
 
-  const handleOpenLocalFile = useCallback(
+  const handleOpenDiskDocument = useCallback(
+    async (fullPath: string, highlightQuery: string) => {
+      if (!window.browziraDesktop) return;
+      try {
+        const doc = await window.browziraDesktop.readDocument(fullPath);
+        setDesktopDocs((prev) => ({ ...prev, [fullPath]: doc }));
+        pushTabEntry(activeTab.id, {
+          kind: 'doc-view',
+          title: doc.name,
+          address: doc.fullPath,
+          query: highlightQuery,
+          fileId: doc.fullPath,
+          searchMode: 'documents',
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Не вдалося відкрити документ';
+        updateTab(activeTab.id, { error: msg });
+      }
+    },
+    [activeTab.id, pushTabEntry, updateTab]
+  );
+
+  const handleOpenWebLocalFile = useCallback(
     (file: IndexedLocalFile, highlightQuery: string) => {
-      const isOpenServer = file.folderType === 'openserver';
       pushTabEntry(activeTab.id, {
-        kind: isOpenServer ? 'local-page' : 'doc-view',
-        title: file.siteName ? `${file.siteName} — ${file.name}` : file.name,
+        kind: 'doc-view',
+        title: file.name,
         address: file.fullPathLabel,
         query: highlightQuery,
         fileId: file.id,
-        searchMode: isOpenServer ? 'local-server' : 'documents',
-      });
-      recordMetric({
-        title: file.name,
-        address: file.fullPathLabel,
-        kind: isOpenServer ? 'local' : 'doc',
-        loadMs: 1,
-        rawBytes: file.sizeBytes,
-        cleanBytes: file.sizeBytes,
-        blockedScripts: 0,
+        searchMode: 'documents',
       });
     },
-    [activeTab.id, pushTabEntry, recordMetric]
+    [activeTab.id, pushTabEntry]
   );
 
   const handleHistoryMove = useCallback(
     (delta: number) => {
+      if (isDesktop && currentEntry.kind === 'web-page') {
+        const wv = webviewRefs.current[activeTab.id];
+        if (wv) {
+          if (delta < 0 && wv.canGoBack()) {
+            wv.goBack();
+            return;
+          }
+          if (delta > 0 && wv.canGoForward()) {
+            wv.goForward();
+            return;
+          }
+        }
+      }
+
       const nextIdx = activeTab.historyIndex + delta;
       if (nextIdx < 0 || nextIdx >= activeTab.history.length) return;
       const target = activeTab.history[nextIdx];
       updateTab(activeTab.id, { historyIndex: nextIdx, error: null });
-      if (target.kind === 'web-page' && target.targetUrl) {
+      if (!isDesktop && target.kind === 'web-page' && target.targetUrl) {
         openWebPageInTab(activeTab.id, target.targetUrl, false);
       } else if (target.kind === 'web-search' && target.query) {
         runSearchInTab(activeTab.id, target.query, 'internet', false);
       }
     },
-    [activeTab, updateTab, openWebPageInTab, runSearchInTab]
+    [isDesktop, currentEntry.kind, activeTab, updateTab, openWebPageInTab, runSearchInTab]
   );
 
   const handleReload = useCallback(() => {
+    if (isDesktop && currentEntry.kind === 'web-page') {
+      webviewRefs.current[activeTab.id]?.reload();
+      return;
+    }
     if (currentEntry.kind === 'web-page' && currentEntry.targetUrl) {
       openWebPageInTab(activeTab.id, currentEntry.targetUrl, false);
     } else if (currentEntry.kind === 'web-search' && currentEntry.query) {
       runSearchInTab(activeTab.id, currentEntry.query, 'internet', false);
+    } else if (currentEntry.kind === 'doc-search' && currentEntry.query) {
+      runSearchInTab(activeTab.id, currentEntry.query, 'documents', false);
     }
-  }, [activeTab.id, currentEntry, openWebPageInTab, runSearchInTab]);
+  }, [isDesktop, activeTab.id, currentEntry, openWebPageInTab, runSearchInTab]);
 
   const handleCloseTab = (tabId: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
@@ -575,93 +696,46 @@ export default function App() {
     setActiveTabId(newId);
   };
 
-  const applyIndexedFiles = useCallback(
-    async (folderType: 'openserver' | 'documents', newFiles: IndexedLocalFile[]) => {
-      await saveIndexedFilesForFolderType(folderType, newFiles);
-      setIndexedFiles((prev) => {
-        const others = prev.filter((f) => f.folderType !== folderType);
-        const merged = [...others, ...newFiles];
-        if (folderType === 'openserver') {
-          const sites = deriveOpenServerSites(newFiles);
-          setEnabledSites(new Set(sites.map((s) => s.domain)));
-        }
-        return merged;
-      });
-      setIndexingNotice(
-        folderType === 'openserver'
-          ? `Проіндексовано OpenServer: ${newFiles.length} файлів`
-          : `Проіндексовано документи ПК: ${newFiles.length} файлів`
-      );
-      window.setTimeout(() => setIndexingNotice(null), 4000);
-    },
-    []
-  );
+  const handlePickWebFolder = useCallback(async () => {
+    const picker = (
+      window as unknown as { showDirectoryPicker?: () => Promise<DirectoryHandleLike> }
+    ).showDirectoryPicker;
 
-  const handlePickFolder = useCallback(
-    async (folderType: 'openserver' | 'documents') => {
-      const picker = (
-        window as unknown as { showDirectoryPicker?: () => Promise<DirectoryHandleLike> }
-      ).showDirectoryPicker;
-
-      if (typeof picker === 'function') {
-        try {
-          const dirHandle = await picker();
-          const files = await ingestDirectoryHandle(dirHandle, folderType);
-          await applyIndexedFiles(folderType, files);
-          return;
-        } catch (err) {
-          if (err instanceof DOMException && err.name === 'AbortError') {
-            return;
-          }
-          // Fall through to input[webkitdirectory] inside restricted iframes
-        }
+    if (typeof picker === 'function') {
+      try {
+        const dirHandle = await picker();
+        const files = await ingestDirectoryHandle(dirHandle, 'documents');
+        await saveIndexedFilesForFolderType('documents', files);
+        setIndexedFiles(files);
+        return;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
       }
+    }
+    docsInputRef.current?.click();
+  }, []);
 
-      if (folderType === 'openserver') {
-        openServerInputRef.current?.click();
-      } else {
-        docsInputRef.current?.click();
-      }
-    },
-    [applyIndexedFiles]
-  );
-
-  const handleFallbackFolderInput = async (
-    e: React.ChangeEvent<HTMLInputElement>,
-    folderType: 'openserver' | 'documents'
-  ) => {
+  const handleFallbackFolderInput = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
     if (!fileList || fileList.length === 0) return;
-    const files = await ingestFileList(fileList, folderType);
-    await applyIndexedFiles(folderType, files);
+    const files = await ingestFileList(fileList, 'documents');
+    await saveIndexedFilesForFolderType('documents', files);
+    setIndexedFiles(files);
     e.target.value = '';
   };
 
-  const handleClearFolderIndex = async (folderType: 'openserver' | 'documents') => {
-    await clearIndexedFilesForFolderType(folderType);
-    setIndexedFiles((prev) => prev.filter((f) => f.folderType !== folderType));
-    if (folderType === 'openserver') {
-      setEnabledSites(new Set());
-    }
-  };
-
-  const handleLoadSampleWorkspace = async () => {
-    await saveIndexedFilesForFolderType('openserver', SAMPLE_OPENSERVER_FILES);
-    await saveIndexedFilesForFolderType('documents', SAMPLE_DOCUMENT_FILES);
-    const merged = [...SAMPLE_OPENSERVER_FILES, ...SAMPLE_DOCUMENT_FILES];
-    setIndexedFiles(merged);
-    setEnabledSites(new Set(deriveOpenServerSites(SAMPLE_OPENSERVER_FILES).map((s) => s.domain)));
-    setIndexingNotice('Завантажено тестові 5 сайтів OpenServer та 4 документи');
-    window.setTimeout(() => setIndexingNotice(null), 4000);
+  const handleClearWebFolderIndex = async () => {
+    await clearIndexedFilesForFolderType('documents');
+    setIndexedFiles([]);
   };
 
   const isCurrentBookmarked = useMemo(() => {
-    if (currentEntry.kind === 'home') return false;
+    if (currentEntry.kind === 'home' || !currentEntry.address) return false;
     return bookmarks.some((b) => b.url === currentEntry.address);
   }, [bookmarks, currentEntry]);
 
   const toggleCurrentBookmark = () => {
-    if (currentEntry.kind === 'home') return;
+    if (currentEntry.kind === 'home' || !currentEntry.address) return;
     if (isCurrentBookmarked) {
       setBookmarks((prev) => prev.filter((b) => b.url !== currentEntry.address));
       return;
@@ -670,38 +744,42 @@ export default function App() {
       id: `bm-${Date.now()}`,
       title: currentEntry.title || currentEntry.address,
       url: currentEntry.address,
-      mode: currentEntry.searchMode,
       createdAt: Date.now(),
     };
     setBookmarks((prev) => [newBm, ...prev]);
   };
 
   const handleOpenBookmark = (bm: BookmarkItem) => {
-    setSearchMode(bm.mode);
+    setSearchMode('internet');
     if (bm.url.startsWith('http://') || bm.url.startsWith('https://')) {
       openWebPageInTab(activeTab.id, bm.url, true);
     } else {
-      navigateFromOmnibox(bm.url, bm.mode);
+      navigateFromOmnibox(bm.url, 'internet');
     }
   };
 
-  // Compute live local/document search results when viewing local-search or doc-search
-  const localSearchResult = useMemo(() => {
-    if (currentEntry.kind === 'local-search') {
-      return searchIndexedFiles(openServerFiles, currentEntry.query || '', { enabledSites });
-    }
-    if (currentEntry.kind === 'doc-search') {
-      return searchIndexedFiles(documentFiles, currentEntry.query || '');
+  const webLocalSearchResult = useMemo(() => {
+    if (!isDesktop && currentEntry.kind === 'doc-search') {
+      return searchIndexedFiles(indexedFiles, currentEntry.query || '');
     }
     return { hits: [], searchMs: 0 };
-  }, [currentEntry, openServerFiles, documentFiles, enabledSites]);
+  }, [isDesktop, currentEntry, indexedFiles]);
 
-  const openedLocalFile = useMemo(() => {
-    if ((currentEntry.kind === 'doc-view' || currentEntry.kind === 'local-page') && currentEntry.fileId) {
-      return indexedFiles.find((f) => f.id === currentEntry.fileId) || null;
+  const openedDocData: ViewerDocumentData | null = useMemo(() => {
+    if (currentEntry.kind !== 'doc-view' || !currentEntry.fileId) return null;
+    if (isDesktop) {
+      return desktopDocs[currentEntry.fileId] || null;
     }
-    return null;
-  }, [currentEntry, indexedFiles]);
+    const found = indexedFiles.find((f) => f.id === currentEntry.fileId);
+    if (!found) return null;
+    return {
+      name: found.name,
+      fullPath: found.fullPathLabel,
+      ext: found.ext,
+      sizeBytes: found.sizeBytes,
+      content: found.content,
+    };
+  }, [currentEntry, isDesktop, desktopDocs, indexedFiles]);
 
   const handleModeChange = (nextMode: SearchMode) => {
     setSearchMode(nextMode);
@@ -711,20 +789,12 @@ export default function App() {
           i === activeTab.historyIndex ? { ...h, searchMode: nextMode } : h
         ),
       });
-    } else if (nextMode === 'local-server' && currentEntry.kind !== 'local-search') {
-      pushTabEntry(activeTab.id, {
-        kind: 'local-search',
-        title: 'Локальний сервер OpenServer',
-        address: 'browzira://local',
-        query: currentEntry.query || '',
-        searchMode: 'local-server',
-      });
     } else if (nextMode === 'documents' && currentEntry.kind !== 'doc-search') {
       pushTabEntry(activeTab.id, {
         kind: 'doc-search',
-        title: 'Пошук по документах ПК',
-        address: 'browzira://docs',
-        query: currentEntry.query || '',
+        title: 'Пошук по ПК',
+        address: '',
+        query: '',
         searchMode: 'documents',
       });
     } else if (nextMode === 'internet' && currentEntry.kind !== 'web-search' && currentEntry.kind !== 'web-page') {
@@ -732,23 +802,21 @@ export default function App() {
     }
   };
 
+  const canGoBack =
+    activeTab.historyIndex > 0 ||
+    Boolean(isDesktop && currentEntry.kind === 'web-page' && activeTab.canGoBackDesktop);
+  const canGoForward =
+    activeTab.historyIndex < activeTab.history.length - 1 ||
+    Boolean(isDesktop && currentEntry.kind === 'web-page' && activeTab.canGoForwardDesktop);
+
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      {/* Hidden Directory Fallback Inputs */}
-      <input
-        ref={openServerInputRef}
-        type="file"
-        multiple
-        className="hidden"
-        onChange={(e) => handleFallbackFolderInput(e, 'openserver')}
-        {...({ webkitdirectory: '', directory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
-      />
       <input
         ref={docsInputRef}
         type="file"
         multiple
         className="hidden"
-        onChange={(e) => handleFallbackFolderInput(e, 'documents')}
+        onChange={handleFallbackFolderInput}
         {...({ webkitdirectory: '', directory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
       />
 
@@ -757,12 +825,7 @@ export default function App() {
         {tabs.map((tab) => {
           const entry = tab.history[tab.historyIndex] || tab.history[0];
           const isActive = tab.id === activeTab.id;
-          const TabIcon =
-            entry.searchMode === 'local-server'
-              ? Server
-              : entry.searchMode === 'documents'
-              ? FileText
-              : Globe;
+          const TabIcon = entry.searchMode === 'documents' ? HardDrive : Globe;
 
           return (
             <div
@@ -776,7 +839,7 @@ export default function App() {
                   handleCloseTab(tab.id);
                 }
               }}
-              className={`group flex items-center gap-2 px-3 py-1.5 rounded-t-lg max-w-[210px] min-w-[120px] cursor-pointer border-t border-x ${
+              className={`group flex items-center gap-2 px-3 py-1.5 rounded-t-lg max-w-[220px] min-w-[120px] cursor-pointer border-t border-x ${
                 isActive
                   ? 'bg-white dark:bg-slate-950 border-slate-300 dark:border-slate-800 text-slate-900 dark:text-white'
                   : 'bg-slate-200/50 dark:bg-slate-900/50 border-transparent text-slate-600 dark:text-slate-400 hover:bg-slate-100/80 dark:hover:bg-slate-800/70'
@@ -809,11 +872,10 @@ export default function App() {
 
       {/* Navigation + Address Bar + Mode Switcher */}
       <div className="px-2.5 py-2 bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2">
-        {/* Back / Forward / Reload / Home */}
         <div className="flex items-center gap-0.5 shrink-0">
           <button
             type="button"
-            disabled={activeTab.historyIndex <= 0}
+            disabled={!canGoBack}
             onClick={() => handleHistoryMove(-1)}
             aria-label="Назад"
             className="p-1.5 rounded-md text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
@@ -822,7 +884,7 @@ export default function App() {
           </button>
           <button
             type="button"
-            disabled={activeTab.historyIndex >= activeTab.history.length - 1}
+            disabled={!canGoForward}
             onClick={() => handleHistoryMove(1)}
             aria-label="Вперед"
             className="p-1.5 rounded-md text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
@@ -847,7 +909,7 @@ export default function App() {
           </button>
         </div>
 
-        {/* Omnibox */}
+        {/* Clean Address Bar */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -870,11 +932,15 @@ export default function App() {
                 setShowAddressSuggestions(true);
               }}
               onBlur={() => setTimeout(() => setShowAddressSuggestions(false), 150)}
-              placeholder="Введіть URL або пошуковий запит..."
+              placeholder={
+                searchMode === 'documents'
+                  ? 'Введіть слово чи фразу для пошуку по ПК...'
+                  : 'Пошук в Google або введіть URL-адресу (наприклад, localhost)...'
+              }
               aria-label="Адресний рядок"
               className="w-full bg-transparent text-sm font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
             />
-            {currentEntry.kind !== 'home' && (
+            {currentEntry.kind === 'web-page' && currentEntry.address && (
               <button
                 type="button"
                 onClick={toggleCurrentBookmark}
@@ -889,58 +955,29 @@ export default function App() {
             )}
           </div>
 
-          {showAddressSuggestions &&
-            suggestions.length > 0 &&
-            addressInput.trim().length > 0 &&
-            !addressInput.startsWith('browzira://') && (
-              <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden">
-                {suggestions.map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      setAddressInput(item);
-                      navigateFromOmnibox(item);
-                    }}
-                    className="w-full text-left px-3 py-1.5 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 truncate cursor-pointer"
-                  >
-                    {item}
-                  </button>
-                ))}
-              </div>
-            )}
+          {showAddressSuggestions && suggestions.length > 0 && addressInput.trim().length > 0 && (
+            <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden">
+              {suggestions.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setAddressInput(item);
+                    navigateFromOmnibox(item);
+                  }}
+                  className="w-full text-left px-3 py-1.5 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 truncate cursor-pointer"
+                >
+                  {item}
+                </button>
+              ))}
+            </div>
+          )}
         </form>
 
-        {/* Compact 3-Mode Switcher */}
-        <ModeSwitcher
-          mode={searchMode}
-          onChange={handleModeChange}
-          compact
-          localSitesCount={openServerSites.length}
-          docsCount={documentFiles.length}
-        />
+        <ModeSwitcher mode={searchMode} onChange={handleModeChange} compact />
 
-        {/* Right Essential Controls */}
         <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => setTurboMode((v) => !v)}
-            title={
-              turboMode
-                ? 'Турбо-режим активний: скрипти та реклама блокуються для швидкості'
-                : 'Звичайний режим завантаження'
-            }
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-xs font-medium whitespace-nowrap cursor-pointer ${
-              turboMode
-                ? 'bg-blue-600 border-blue-600 text-white'
-                : 'border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300'
-            }`}
-          >
-            <Zap className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">Турбо</span>
-          </button>
-
           <button
             type="button"
             onClick={() => setShowBookmarksBar((v) => !v)}
@@ -967,8 +1004,8 @@ export default function App() {
         </div>
       </div>
 
-      {/* Bookmarks Bar */}
-      {showBookmarksBar && (
+      {/* Bookmarks Bar (only shown when user has bookmarks) */}
+      {showBookmarksBar && bookmarks.length > 0 && (
         <div className="px-3 py-1 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center gap-1.5 overflow-x-auto text-xs">
           {bookmarks.map((bm) => (
             <button
@@ -977,28 +1014,38 @@ export default function App() {
               onClick={() => handleOpenBookmark(bm)}
               className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {bm.mode === 'local-server' ? (
-                <Server className="w-3 h-3 text-blue-600" />
-              ) : bm.mode === 'documents' ? (
-                <FileText className="w-3 h-3 text-blue-600" />
-              ) : (
-                <Globe className="w-3 h-3 text-blue-600" />
-              )}
+              <Globe className="w-3 h-3 text-blue-600" />
               <span className="max-w-[160px] truncate">{bm.title}</span>
             </button>
           ))}
-          {indexingNotice && (
-            <span className="ml-auto text-xs font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-              {indexingNotice}
-            </span>
-          )}
         </div>
       )}
 
       {/* Main Viewport */}
-      <main className="flex-1 min-h-0 overflow-hidden">
+      <main className="flex-1 min-h-0 overflow-hidden relative">
+        {/* Keep Electron Webviews mounted per tab so switching tabs is instant */}
+        {isDesktop &&
+          tabs.map((tab) => {
+            const entry = tab.history[tab.historyIndex] || tab.history[0];
+            if (entry.kind !== 'web-page' || !entry.targetUrl) return null;
+            const visible = tab.id === activeTab.id;
+            return (
+              <DesktopWebView
+                key={`${tab.id}-${tab.historyIndex}`}
+                tabId={tab.id}
+                initialUrl={entry.targetUrl}
+                visible={visible}
+                registerWebview={registerWebview}
+                onLoadingChange={handleWebviewLoading}
+                onNavigate={handleWebviewNavigate}
+                onTitleChange={handleWebviewTitle}
+              />
+            );
+          })}
+
         {currentEntry.kind === 'home' && (
           <HomeView
+            isDesktop={isDesktop}
             searchMode={searchMode}
             onModeChange={handleModeChange}
             onSearchSubmit={(q, mode) => navigateFromOmnibox(q, mode)}
@@ -1008,10 +1055,19 @@ export default function App() {
             startupMs={startupMs}
             metrics={metrics}
             openTabsCount={tabs.length}
-            openServerSites={openServerSites}
-            documentsCount={documentFiles.length}
-            onPickFolder={handlePickFolder}
-            onLoadSampleWorkspace={handleLoadSampleWorkspace}
+            drives={drives}
+            selectedDrives={selectedDrives}
+            onToggleDrive={(drivePath) =>
+              setSelectedDrives((prev) => {
+                const next = new Set(prev);
+                if (next.has(drivePath)) next.delete(drivePath);
+                else next.add(drivePath);
+                return next;
+              })
+            }
+            onRefreshDrives={refreshDesktopDrives}
+            webDocsCount={indexedFiles.length}
+            onPickWebFolder={handlePickWebFolder}
             noMotion={noMotion}
             onToggleNoMotion={() => setNoMotion((v) => !v)}
             suggestions={suggestions}
@@ -1019,50 +1075,44 @@ export default function App() {
           />
         )}
 
-        {(currentEntry.kind === 'web-search' ||
-          currentEntry.kind === 'local-search' ||
-          currentEntry.kind === 'doc-search') && (
+        {(currentEntry.kind === 'web-search' || currentEntry.kind === 'doc-search') && (
           <SearchResultsView
-            mode={
-              currentEntry.kind === 'local-search'
-                ? 'local-server'
-                : currentEntry.kind === 'doc-search'
-                ? 'documents'
-                : 'internet'
-            }
+            isDesktop={isDesktop}
+            mode={currentEntry.kind === 'doc-search' ? 'documents' : 'internet'}
             query={currentEntry.query || ''}
             loading={activeTab.loading}
             error={activeTab.error}
             webData={activeTab.webSearchResults}
-            localHits={localSearchResult.hits}
-            localSearchMs={localSearchResult.searchMs}
-            openServerSites={openServerSites}
-            enabledSites={enabledSites}
-            onToggleSite={(domain) =>
-              setEnabledSites((prev) => {
+            diskHits={diskSearchData[activeTab.id]?.hits || []}
+            diskSearchMs={diskSearchData[activeTab.id]?.searchMs || 0}
+            diskScannedFiles={diskSearchData[activeTab.id]?.scannedFiles || 0}
+            drives={drives}
+            selectedDrives={selectedDrives}
+            onToggleDrive={(drivePath) =>
+              setSelectedDrives((prev) => {
                 const next = new Set(prev);
-                if (next.has(domain)) next.delete(domain);
-                else next.add(domain);
+                if (next.has(drivePath)) next.delete(drivePath);
+                else next.add(drivePath);
                 return next;
               })
             }
-            onToggleAllSites={(enable) =>
-              setEnabledSites(enable ? new Set(openServerSites.map((s) => s.domain)) : new Set())
-            }
-            documentsCount={documentFiles.length}
-            allLocalFiles={currentEntry.kind === 'local-search' ? openServerFiles : documentFiles}
+            onRefreshDrives={refreshDesktopDrives}
+            localHits={webLocalSearchResult.hits}
+            localSearchMs={webLocalSearchResult.searchMs}
+            documentsCount={indexedFiles.length}
+            allLocalFiles={indexedFiles}
             onOpenWebUrl={(url) => openWebPageInTab(activeTab.id, url, true)}
-            onOpenLocalFile={handleOpenLocalFile}
-            onPickFolder={handlePickFolder}
-            onClearFolderIndex={handleClearFolderIndex}
-            onLoadSampleWorkspace={handleLoadSampleWorkspace}
+            onOpenDiskDocument={handleOpenDiskDocument}
+            onOpenWebLocalFile={handleOpenWebLocalFile}
+            onPickFolder={handlePickWebFolder}
+            onClearFolderIndex={handleClearWebFolderIndex}
             onRetryWebSearch={() =>
               currentEntry.query && runSearchInTab(activeTab.id, currentEntry.query, 'internet', false)
             }
           />
         )}
 
-        {currentEntry.kind === 'web-page' && (
+        {!isDesktop && currentEntry.kind === 'web-page' && (
           <>
             {activeTab.loading && !activeTab.webPage ? (
               <div className="h-full flex items-center justify-center bg-white dark:bg-slate-950 text-sm text-slate-500">
@@ -1094,31 +1144,21 @@ export default function App() {
                 </div>
               </div>
             ) : activeTab.webPage ? (
-              <WebPageView
-                page={activeTab.webPage}
-                turboMode={turboMode}
-                onToggleTurbo={() => {
-                  const next = !turboMode;
-                  setTurboMode(next);
-                  if (currentEntry.targetUrl) {
-                    openWebPageInTab(activeTab.id, currentEntry.targetUrl, false, next);
-                  }
-                }}
-              />
+              <WebPageView page={activeTab.webPage} />
             ) : null}
           </>
         )}
 
-        {(currentEntry.kind === 'doc-view' || currentEntry.kind === 'local-page') &&
-          (openedLocalFile ? (
+        {currentEntry.kind === 'doc-view' &&
+          (openedDocData ? (
             <DocumentViewer
-              file={openedLocalFile}
+              doc={openedDocData}
               highlightQuery={currentEntry.query || ''}
               onBackToSearch={() => handleHistoryMove(-1)}
             />
           ) : (
             <div className="h-full flex items-center justify-center text-sm text-slate-500">
-              Файл не знайдено в локальному індексі.
+              Документ не знайдено.
             </div>
           ))}
       </main>

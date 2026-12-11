@@ -1,0 +1,50 @@
+{
+  "name": "browzira-lite",
+  "version": "1.0.0",
+  "description": "Browzira Lite — надшвидкий мінімалістичний браузер без зайвих налаштувань",
+  "main": "main.cjs",
+  "author": "portallcomua",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win portable nsis"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "ua.com.portall.browziralite",
+    "productName": "Browzira Lite",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "icon.png",
+      "dist/**/*"
+    ],
+    "win": {
+      "icon": "icon.png",
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        },
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "Browzira-Lite-Portable.exe"
+    },
+    "nsis": {
+      "artifactName": "Browzira-Lite-Setup.exe",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

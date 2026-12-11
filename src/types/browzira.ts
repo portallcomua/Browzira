@@ -1,10 +1,9 @@
-export type SearchMode = 'internet' | 'local-server' | 'documents';
+export type SearchMode = 'internet' | 'documents';
 
 export interface BookmarkItem {
   id: string;
   title: string;
   url: string;
-  mode: SearchMode;
   createdAt: number;
 }
 
@@ -28,6 +27,25 @@ export interface WebPagePayload {
   statusCode: number;
 }
 
+export interface DiskDriveInfo {
+  letter: string;
+  path: string;
+  label: string;
+  driveType: string;
+}
+
+export interface DiskSearchHit {
+  id: string;
+  name: string;
+  fullPath: string;
+  ext: string;
+  sizeBytes: number;
+  lastModified: number;
+  score: number;
+  matchCount: number;
+  snippet: string;
+}
+
 export interface IndexedLocalFile {
   id: string;
   name: string;
@@ -39,7 +57,6 @@ export interface IndexedLocalFile {
   sizeBytes: number;
   lastModified: number;
   content: string;
-  isSample?: boolean;
 }
 
 export interface OpenServerSite {
@@ -48,7 +65,6 @@ export interface OpenServerSite {
   enabled: boolean;
   fileCount: number;
   totalBytes: number;
-  isSample?: boolean;
 }
 
 export interface SearchMatchSegment {
@@ -64,7 +80,7 @@ export interface LocalSearchHit {
 }
 
 export interface TabHistoryEntry {
-  kind: 'home' | 'web-search' | 'web-page' | 'local-search' | 'local-page' | 'doc-search' | 'doc-view';
+  kind: 'home' | 'web-search' | 'web-page' | 'doc-search' | 'doc-view';
   title: string;
   address: string;
   query?: string;
@@ -79,6 +95,8 @@ export interface BrowserTab {
   historyIndex: number;
   loading: boolean;
   error: string | null;
+  canGoBackDesktop?: boolean;
+  canGoForwardDesktop?: boolean;
   webSearchResults?: {
     query: string;
     results: WebSearchResult[];
@@ -92,10 +110,32 @@ export interface SpeedMetricRecord {
   id: string;
   title: string;
   address: string;
-  kind: 'web' | 'search' | 'local' | 'doc';
+  kind: 'web' | 'search' | 'doc';
   loadMs: number;
-  rawBytes: number;
-  cleanBytes: number;
-  blockedScripts: number;
   timestamp: number;
+}
+
+export interface BrowziraDesktopBridge {
+  isDesktop: boolean;
+  isLite?: boolean;
+  listDrives: () => Promise<DiskDriveInfo[]>;
+  searchDisk: (params: { drives: string[]; query: string }) => Promise<{
+    hits: DiskSearchHit[];
+    searchMs: number;
+    scannedFiles: number;
+  }>;
+  readDocument: (filePath: string) => Promise<{
+    name: string;
+    fullPath: string;
+    ext: string;
+    sizeBytes: number;
+    content: string;
+  }>;
+  onOpenTab: (callback: (url: string) => void) => () => void;
+}
+
+declare global {
+  interface Window {
+    browziraDesktop?: BrowziraDesktopBridge;
+  }
 }

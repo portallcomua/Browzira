@@ -1,13 +1,16 @@
-import { Check, FileText, FolderOpen, Globe, RefreshCw, Server, Trash2 } from 'lucide-react';
+import { Check, FileText, FolderOpen, Globe, HardDrive, RefreshCw, Trash2 } from 'lucide-react';
 import type {
+  DiskDriveInfo,
+  DiskSearchHit,
   IndexedLocalFile,
   LocalSearchHit,
-  OpenServerSite,
   SearchMode,
   WebSearchResult,
 } from '../types/browzira';
+import { buildHighlightedSegments } from '../utils/localIndexDb';
 
 interface SearchResultsViewProps {
+  isDesktop: boolean;
   mode: SearchMode;
   query: string;
   loading: boolean;
@@ -17,41 +20,48 @@ interface SearchResultsViewProps {
     searchMs: number;
     engine: string;
   };
+  diskHits?: DiskSearchHit[];
+  diskSearchMs?: number;
+  diskScannedFiles?: number;
+  drives: DiskDriveInfo[];
+  selectedDrives: Set<string>;
+  onToggleDrive: (drivePath: string) => void;
+  onRefreshDrives: () => void;
   localHits?: LocalSearchHit[];
   localSearchMs?: number;
-  openServerSites: OpenServerSite[];
-  enabledSites: Set<string>;
-  onToggleSite: (domain: string) => void;
-  onToggleAllSites: (enable: boolean) => void;
   documentsCount: number;
   allLocalFiles?: IndexedLocalFile[];
   onOpenWebUrl: (url: string) => void;
-  onOpenLocalFile: (file: IndexedLocalFile, query: string) => void;
-  onPickFolder: (folderType: 'openserver' | 'documents') => void;
-  onClearFolderIndex: (folderType: 'openserver' | 'documents') => void;
-  onLoadSampleWorkspace: () => void;
+  onOpenDiskDocument: (fullPath: string, query: string) => void;
+  onOpenWebLocalFile: (file: IndexedLocalFile, query: string) => void;
+  onPickFolder: () => void;
+  onClearFolderIndex: () => void;
   onRetryWebSearch: () => void;
 }
 
 export function SearchResultsView({
+  isDesktop,
   mode,
   query,
   loading,
   error,
   webData,
+  diskHits = [],
+  diskSearchMs = 0,
+  diskScannedFiles = 0,
+  drives,
+  selectedDrives,
+  onToggleDrive,
+  onRefreshDrives,
   localHits = [],
   localSearchMs = 0,
-  openServerSites,
-  enabledSites,
-  onToggleSite,
-  onToggleAllSites,
   documentsCount,
   allLocalFiles = [],
   onOpenWebUrl,
-  onOpenLocalFile,
+  onOpenDiskDocument,
+  onOpenWebLocalFile,
   onPickFolder,
   onClearFolderIndex,
-  onLoadSampleWorkspace,
   onRetryWebSearch,
 }: SearchResultsViewProps) {
   if (mode === 'internet') {
@@ -71,7 +81,6 @@ export function SearchResultsView({
                 <span>Результати пошуку</span>
               )}
             </div>
-            <span>Відкриття відбувається всередині Browzira</span>
           </div>
 
           {loading && (
@@ -104,7 +113,7 @@ export function SearchResultsView({
             <div className="p-8 text-center border border-slate-200 dark:border-slate-800 rounded-xl space-y-2">
               <div className="text-base font-semibold">Нічого не знайдено за запитом «{query}»</div>
               <p className="text-sm text-slate-500">
-                Спробуйте змінити формулювання або введіть точну URL-адресу в рядок браузера.
+                Спробуйте змінити формулювання або введіть URL-адресу в рядок браузера.
               </p>
             </div>
           )}
@@ -116,8 +125,6 @@ export function SearchResultsView({
                   <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                     <Globe className="w-3.5 h-3.5 shrink-0 text-slate-400" />
                     <span className="font-mono truncate">{item.domain}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{item.source}</span>
                   </div>
                   <h3>
                     <button
@@ -140,147 +147,224 @@ export function SearchResultsView({
     );
   }
 
-  // Local Server (OpenServer) or PC Documents Mode
-  const isLocalServer = mode === 'local-server';
-  const hasIndex = isLocalServer ? openServerSites.length > 0 : documentsCount > 0;
+  // PC Documents Search Mode
+  const cleanQuery = query.trim();
+  const terms = cleanQuery
+    ? cleanQuery.split(/\s+/).filter((w) => w.length >= 2).length > 1
+      ? [cleanQuery, ...cleanQuery.split(/\s+/).filter((w) => w.length >= 2)]
+      : [cleanQuery]
+    : [];
 
-  return (
-    <div className="h-full overflow-y-auto bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 space-y-5">
-        {/* Top Management & Site Filter Bar */}
-        <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              {isLocalServer ? (
-                <Server className="w-4 h-4 text-blue-600" />
-              ) : (
-                <FileText className="w-4 h-4 text-blue-600" />
-              )}
-              <span className="text-sm font-semibold">
-                {isLocalServer
-                  ? `Сайти OpenServer (${openServerSites.length})`
-                  : `Проіндексовані документи ПК (${documentsCount})`}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2 flex-wrap">
+  if (isDesktop) {
+    return (
+      <div className="h-full overflow-y-auto bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+          {/* Drive Selector Bar */}
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-semibold">
+                <HardDrive className="w-4 h-4 text-blue-600" />
+                <span>Диски комп&apos;ютера</span>
+              </div>
               <button
                 type="button"
-                onClick={() => onPickFolder(isLocalServer ? 'openserver' : 'documents')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-medium cursor-pointer whitespace-nowrap"
+                onClick={onRefreshDrives}
+                className="inline-flex items-center gap-1 text-xs text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
               >
-                <FolderOpen className="w-3.5 h-3.5" />
-                <span>{hasIndex ? 'Оновити папку' : 'Обрати папку'}</span>
+                <RefreshCw className="w-3 h-3" />
+                <span>Оновити список</span>
               </button>
-
-              {!hasIndex && (
-                <button
-                  type="button"
-                  onClick={onLoadSampleWorkspace}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
-                >
-                  <span>Завантажити тестові дані</span>
-                </button>
-              )}
-
-              {hasIndex && (
-                <button
-                  type="button"
-                  onClick={() => onClearFolderIndex(isLocalServer ? 'openserver' : 'documents')}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-400 hover:text-red-600 cursor-pointer whitespace-nowrap"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Очистити</span>
-                </button>
-              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {drives.map((drv) => {
+                const active = selectedDrives.has(drv.path);
+                return (
+                  <button
+                    key={drv.path}
+                    type="button"
+                    onClick={() => onToggleDrive(drv.path)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer ${
+                      active
+                        ? 'bg-blue-600 border-blue-600 text-white'
+                        : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    {active ? <Check className="w-3.5 h-3.5" /> : <HardDrive className="w-3.5 h-3.5" />}
+                    <span className="font-mono font-semibold">{drv.letter}:</span>
+                    <span className="opacity-85">{drv.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {isLocalServer && openServerSites.length > 0 && (
-            <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
-              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                <span>Оберіть сайти, по яких виконувати пошук:</span>
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => onToggleAllSites(true)}
-                    className="hover:text-blue-600 cursor-pointer"
-                  >
-                    Увімкнути всі
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onToggleAllSites(false)}
-                    className="hover:text-blue-600 cursor-pointer"
-                  >
-                    Зняти всі
-                  </button>
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {openServerSites.map((site) => {
-                  const checked = enabledSites.has(site.domain);
-                  return (
-                    <button
-                      key={site.domain}
-                      type="button"
-                      onClick={() => onToggleSite(site.domain)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-mono cursor-pointer ${
-                        checked
-                          ? 'bg-blue-600 border-blue-600 text-white'
-                          : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                      }`}
-                    >
-                      {checked && <Check className="w-3 h-3" />}
-                      <span>{site.domain}</span>
-                      <span className="opacity-75">({site.fileCount})</span>
-                    </button>
-                  );
-                })}
-              </div>
+          {loading && (
+            <div className="py-8 text-center text-sm text-slate-500">
+              Пошук «{query}» на вибраних дисках...
+            </div>
+          )}
+
+          {!loading && error && (
+            <div className="p-4 rounded-xl border border-red-200 dark:border-red-900/60 text-sm text-red-700 dark:text-red-300">
+              {error}
+            </div>
+          )}
+
+          {!loading && cleanQuery && (
+            <div className="pb-2 border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between gap-2">
+              <span>
+                Знайдено <strong className="text-slate-800 dark:text-slate-200 tabular-nums">{diskHits.length}</strong>{' '}
+                документів за запитом «{cleanQuery}»
+              </span>
+              <span className="font-mono tabular-nums">
+                Перевірено файлів: {diskScannedFiles} · {diskSearchMs} мс
+              </span>
+            </div>
+          )}
+
+          {!loading && !cleanQuery && (
+            <div className="p-8 text-center border border-dashed border-slate-300 dark:border-slate-800 rounded-xl text-sm text-slate-500">
+              Оберіть потрібні диски вище (наприклад, C:, D:, E:, F:) та введіть слово чи фразу в рядок пошуку.
+            </div>
+          )}
+
+          {!loading && cleanQuery && diskHits.length === 0 && (
+            <div className="p-8 text-center border border-slate-200 dark:border-slate-800 rounded-xl space-y-1.5">
+              <div className="text-base font-semibold">Нічого не знайдено за запитом «{cleanQuery}»</div>
+              <p className="text-sm text-slate-500">
+                Перевірте, чи вибраний потрібний диск вище, або введіть інше слово.
+              </p>
+            </div>
+          )}
+
+          {!loading && diskHits.length > 0 && (
+            <div className="divide-y divide-slate-100 dark:divide-slate-900">
+              {diskHits.map((hit) => {
+                const sizeKb =
+                  hit.sizeBytes >= 1024 ? `${(hit.sizeBytes / 1024).toFixed(1)} КБ` : `${hit.sizeBytes} Б`;
+                const segments = buildHighlightedSegments(hit.snippet, terms);
+                return (
+                  <article key={hit.id} className="py-4 first:pt-1 space-y-1.5">
+                    <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
+                      <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span className="font-mono text-slate-600 dark:text-slate-300 break-all">
+                        {hit.fullPath}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">Збігів: {hit.matchCount}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">{sizeKb}</span>
+                    </div>
+
+                    <h3>
+                      <button
+                        type="button"
+                        onClick={() => onOpenDiskDocument(hit.fullPath, cleanQuery)}
+                        className="text-left text-lg font-medium text-blue-700 dark:text-blue-400 hover:underline cursor-pointer"
+                      >
+                        {hit.name}
+                      </button>
+                    </h3>
+
+                    <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed max-w-3xl">
+                      {segments.map((seg, i) =>
+                        seg.highlighted ? (
+                          <mark key={i} className="browzira-hit">
+                            {seg.text}
+                          </mark>
+                        ) : (
+                          <span key={i}>{seg.text}</span>
+                        )
+                      )}
+                    </p>
+                  </article>
+                );
+              })}
             </div>
           )}
         </div>
+      </div>
+    );
+  }
 
-        {/* Search Stats Line */}
-        {hasIndex && query.trim() && (
+  // Web Preview fallback for PC Documents
+  const hasIndex = documentsCount > 0;
+  return (
+    <div className="h-full overflow-y-auto bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+        <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <HardDrive className="w-4 h-4 text-blue-600" />
+            <span className="text-sm font-semibold">
+              Проіндексовані документи ({documentsCount})
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onPickFolder}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-medium cursor-pointer whitespace-nowrap"
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              <span>{hasIndex ? 'Змінити папку' : 'Обрати папку / диск'}</span>
+            </button>
+            {hasIndex && (
+              <button
+                type="button"
+                onClick={onClearFolderIndex}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-400 hover:text-red-600 cursor-pointer whitespace-nowrap"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Очистити</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {!hasIndex && (
+          <div className="p-8 text-center border border-dashed border-slate-300 dark:border-slate-800 rounded-xl space-y-2">
+            <div className="text-base font-semibold">Папка з документами не вибрана</div>
+            <p className="text-sm text-slate-500 max-w-lg mx-auto">
+              У веб-версії оберіть папку для пошуку (у програмі Browzira.exe для Windows доступні всі диски C:, D:, E:, F: без вибору папок).
+            </p>
+          </div>
+        )}
+
+        {hasIndex && cleanQuery && (
           <div className="pb-2 border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between">
             <span>
               Знайдено <strong className="text-slate-800 dark:text-slate-200 tabular-nums">{localHits.length}</strong>{' '}
-              {isLocalServer ? 'сторінок/файлів' : 'документів'} за запитом «{query}»
+              документів за запитом «{cleanQuery}»
             </span>
             <span className="font-mono tabular-nums">{localSearchMs} мс</span>
           </div>
         )}
 
-        {/* Empty States */}
-        {!hasIndex && (
-          <div className="p-8 text-center border border-dashed border-slate-300 dark:border-slate-800 rounded-xl space-y-2">
-            <div className="text-base font-semibold">
-              {isLocalServer
-                ? 'Папка сайтів OpenServer ще не підключена'
-                : 'Папка з документами ПК ще не підключена'}
-            </div>
-            <p className="text-sm text-slate-500 max-w-lg mx-auto">
-              {isLocalServer
-                ? 'Натисніть «Обрати папку» та вкажіть директорію domains вашого OpenServer (наприклад, C:\\OSPanel\\domains), або завантажте тестові 5 сайтів.'
-                : 'Натисніть «Обрати папку» та вкажіть папку з документами (.txt, .md, .docx, .csv, .json, .html), або завантажте тестові документи.'}
-            </p>
+        {hasIndex && !cleanQuery && allLocalFiles.length > 0 && (
+          <div className="divide-y divide-slate-100 dark:divide-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl">
+            {allLocalFiles.slice(0, 40).map((file) => (
+              <div
+                key={file.id}
+                className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-900/60"
+              >
+                <button
+                  type="button"
+                  onClick={() => onOpenWebLocalFile(file, '')}
+                  className="text-left min-w-0 flex-1 cursor-pointer"
+                >
+                  <div className="text-sm font-medium text-blue-700 dark:text-blue-400 hover:underline truncate">
+                    {file.name}
+                  </div>
+                  <div className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate">
+                    {file.fullPathLabel}
+                  </div>
+                </button>
+              </div>
+            ))}
           </div>
         )}
 
-        {hasIndex && query.trim() && localHits.length === 0 && (
-          <div className="p-8 text-center border border-slate-200 dark:border-slate-800 rounded-xl space-y-2">
-            <div className="text-base font-semibold">Збігів за запитом «{query}» не знайдено</div>
-            <p className="text-sm text-slate-500">
-              {isLocalServer
-                ? 'Перевірте, чи увімкнені потрібні сайти OpenServer вище, або введіть інше ключове слово.'
-                : 'Спробуйте інше слово або коротшу фразу.'}
-            </p>
-          </div>
-        )}
-
-        {/* Google-Style Local / Document Results */}
         {hasIndex && localHits.length > 0 && (
           <div className="divide-y divide-slate-100 dark:divide-slate-900">
             {localHits.map((hit) => {
@@ -290,13 +374,8 @@ export function SearchResultsView({
                   : `${hit.file.sizeBytes} Б`;
               return (
                 <article key={hit.file.id} className="py-4 first:pt-1 space-y-1.5">
-                  {/* Path & Metadata line */}
                   <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
-                    {isLocalServer ? (
-                      <Server className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    ) : (
-                      <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    )}
+                    <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                     <span className="font-mono text-slate-600 dark:text-slate-300 break-all">
                       {hit.file.fullPathLabel}
                     </span>
@@ -306,18 +385,16 @@ export function SearchResultsView({
                     <span className="tabular-nums">{sizeKb}</span>
                   </div>
 
-                  {/* Clickable Result Title */}
                   <h3>
                     <button
                       type="button"
-                      onClick={() => onOpenLocalFile(hit.file, query)}
+                      onClick={() => onOpenWebLocalFile(hit.file, cleanQuery)}
                       className="text-left text-lg font-medium text-blue-700 dark:text-blue-400 hover:underline cursor-pointer"
                     >
-                      {hit.file.siteName ? `${hit.file.siteName} — ${hit.file.name}` : hit.file.name}
+                      {hit.file.name}
                     </button>
                   </h3>
 
-                  {/* Highlighted Snippet Around Matched Word/Phrase */}
                   <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed max-w-3xl">
                     {hit.snippetSegments.map((seg, i) =>
                       seg.highlighted ? (

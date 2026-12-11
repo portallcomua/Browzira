@@ -197,7 +197,6 @@ export function deriveOpenServerSites(files: IndexedLocalFile[]): OpenServerSite
         enabled: true,
         fileCount: 1,
         totalBytes: f.sizeBytes,
-        isSample: f.isSample,
       });
     }
   }
