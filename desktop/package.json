@@ -1,6 +1,6 @@
 {
   "name": "browzira",
-  "version": "1.0.32",
+  "version": "1.0.34",
   "description": "Browzira — легкий швидкий браузер із пошуком в Інтернеті, OpenServer та документах ПК",
   "main": "main.cjs",
   "author": "portallcomua",
@@ -57,7 +57,8 @@
         "repo": "Browzira",
         "releaseType": "release"
       }
-    ]
+    ],
+    "publishAutoUpdate": true
   },
   "dependencies": {
     "electron-updater": "^6.6.2"
