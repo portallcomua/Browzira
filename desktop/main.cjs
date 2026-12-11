@@ -1,5 +1,6 @@
 const path = require('node:path');
-const { app, BrowserWindow, Menu, shell } = require('electron');
+const { app, BrowserWindow, Menu, shell, dialog } = require('electron');
+const { autoUpdater } = require('electron-updater');
 
 process.env.BROWZIRA_EMBEDDED = '1';
 process.env.NODE_ENV = 'production';
@@ -66,7 +67,34 @@ app.on('second-instance', () => {
   }
 });
 
-app.whenReady().then(createBrowziraWindow);
+app.whenReady().then(async () => {
+  await createBrowziraWindow();
+
+  if (app.isPackaged) {
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.on('update-downloaded', async (info) => {
+      const options = {
+        type: 'info',
+        buttons: ['Перезапустити зараз', 'Пізніше'],
+        defaultId: 0,
+        cancelId: 1,
+        title: 'Оновлення Browzira',
+        message: 'Завантажено нову версію Browzira ' + info.version + '. Перезапустити програму для встановлення?',
+      };
+      const result = mainWindow
+        ? await dialog.showMessageBox(mainWindow, options)
+        : await dialog.showMessageBox(options);
+      if (result.response === 0) autoUpdater.quitAndInstall();
+    });
+    autoUpdater.on('error', (error) => {
+      console.warn('Browzira update check failed:', error.message);
+    });
+    autoUpdater.checkForUpdates().catch((error) => {
+      console.warn('Browzira update check failed:', error.message);
+    });
+  }
+});
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
