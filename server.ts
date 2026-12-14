@@ -286,7 +286,26 @@ function sanitizeAndPrepareHtml(
           try {
             var resolved = new URL(href, document.baseURI).toString();
             if (resolved.startsWith('http://') || resolved.startsWith('https://')) {
-              window.parent.postMessage({ type: 'browzira:navigate', url: resolved }, '*');
+              var openNew = e.ctrlKey || e.metaKey || a.getAttribute('target') === '_blank';
+              window.parent.postMessage({
+                type: openNew ? 'browzira:open-tab' : 'browzira:navigate',
+                url: resolved,
+                activate: !(e.ctrlKey || e.metaKey)
+              }, '*');
+            }
+          } catch (_) {}
+        }, true);
+        document.addEventListener('auxclick', function(e) {
+          if (e.button !== 1) return;
+          var a = e.target && e.target.closest ? e.target.closest('a') : null;
+          if (!a) return;
+          var href = a.getAttribute('href');
+          if (!href || href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:')) return;
+          e.preventDefault();
+          try {
+            var resolved = new URL(href, document.baseURI).toString();
+            if (resolved.startsWith('http://') || resolved.startsWith('https://')) {
+              window.parent.postMessage({ type: 'browzira:open-tab', url: resolved, activate: false }, '*');
             }
           } catch (_) {}
         }, true);

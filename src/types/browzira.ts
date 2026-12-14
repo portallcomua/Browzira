@@ -131,7 +131,7 @@ export interface BrowziraDesktopBridge {
     sizeBytes: number;
     content: string;
   }>;
-  onOpenTab: (callback: (url: string) => void) => () => void;
+  onOpenTab: (callback: (payload: { url: string; activate?: boolean }) => void) => () => void;
 }
 
 declare global {

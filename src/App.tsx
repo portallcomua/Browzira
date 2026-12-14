@@ -137,6 +137,8 @@ export default function App() {
   const docsInputRef = useRef<HTMLInputElement>(null);
   const suggestTimerRef = useRef<number | null>(null);
   const webviewRefs = useRef<Record<string, ElectronWebviewElement | null>>({});
+  const activeTabIdRef = useRef<string>(activeTabId);
+  activeTabIdRef.current = activeTabId;
 
   const activeTab = useMemo(
     () => tabs.find((t) => t.id === activeTabId) || tabs[0],
@@ -280,30 +282,52 @@ export default function App() {
     );
   }, []);
 
-  // Listen for target="_blank" links from Electron webviews -> open inside new Browzira tab!
+  const openUrlInAdjacentTab = useCallback((url: string, activate = true) => {
+    const newId = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    let hostname = url;
+    try {
+      hostname = new URL(url).hostname || url;
+    } catch {
+      hostname = url.replace(/^https?:\/\//, '').split('/')[0];
+    }
+    const tab: BrowserTab = {
+      id: newId,
+      history: [
+        {
+          kind: 'web-page',
+          title: hostname,
+          address: url,
+          targetUrl: url,
+          searchMode: 'internet',
+        },
+      ],
+      historyIndex: 0,
+      loading: true,
+      error: null,
+    };
+    setTabs((prev) => {
+      const idx = prev.findIndex((t) => t.id === activeTabIdRef.current);
+      if (idx === -1) return [...prev, tab];
+      const next = [...prev];
+      next.splice(idx + 1, 0, tab);
+      return next;
+    });
+    if (activate) {
+      setActiveTabId(newId);
+    }
+  }, []);
+
+  // Listen for right-click "open in new tab" / target="_blank" / middle-click from Electron webviews
   useEffect(() => {
     if (!isDesktop || !window.browziraDesktop) return;
-    return window.browziraDesktop.onOpenTab((url) => {
-      const newId = `tab-${Date.now()}`;
-      const tab: BrowserTab = {
-        id: newId,
-        history: [
-          {
-            kind: 'web-page',
-            title: url.replace(/^https?:\/\//, '').split('/')[0],
-            address: url,
-            targetUrl: url,
-            searchMode: 'internet',
-          },
-        ],
-        historyIndex: 0,
-        loading: true,
-        error: null,
-      };
-      setTabs((prev) => [...prev, tab]);
-      setActiveTabId(newId);
+    return window.browziraDesktop.onOpenTab((payload) => {
+      const url = typeof payload === 'string' ? payload : payload.url;
+      const activate = typeof payload === 'string' ? true : payload.activate !== false;
+      if (url) {
+        openUrlInAdjacentTab(url, activate);
+      }
     });
-  }, [isDesktop]);
+  }, [isDesktop, openUrlInAdjacentTab]);
 
   const fetchSuggestions = useCallback(
     (text: string) => {
@@ -560,15 +584,18 @@ export default function App() {
   useEffect(() => {
     if (isDesktop) return;
     const onMessage = (event: MessageEvent) => {
-      const data = event.data as { type?: string; url?: string } | null;
-      if (!data || data.type !== 'browzira:navigate' || typeof data.url !== 'string') return;
-      if (data.url.startsWith('http://') || data.url.startsWith('https://')) {
+      const data = event.data as { type?: string; url?: string; activate?: boolean } | null;
+      if (!data || typeof data.url !== 'string') return;
+      if (!data.url.startsWith('http://') && !data.url.startsWith('https://')) return;
+      if (data.type === 'browzira:navigate') {
         openWebPageInTab(activeTab.id, data.url, true);
+      } else if (data.type === 'browzira:open-tab') {
+        openUrlInAdjacentTab(data.url, data.activate !== false);
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [isDesktop, activeTab.id, openWebPageInTab]);
+  }, [isDesktop, activeTab.id, openWebPageInTab, openUrlInAdjacentTab]);
 
   // Keyboard shortcuts
   useEffect(() => {

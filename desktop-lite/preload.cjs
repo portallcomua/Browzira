@@ -4,8 +4,12 @@ contextBridge.exposeInMainWorld('browziraDesktop', {
   isDesktop: true,
   isLite: true,
   onOpenTab: (callback) => {
-    const listener = (_event, url) => {
-      if (typeof url === 'string') callback(url);
+    const listener = (_event, payload) => {
+      if (typeof payload === 'string') {
+        callback({ url: payload, activate: true });
+      } else if (payload && typeof payload.url === 'string') {
+        callback({ url: payload.url, activate: payload.activate !== false });
+      }
     };
     ipcRenderer.on('browzira:open-tab', listener);
     return () => ipcRenderer.removeListener('browzira:open-tab', listener);
